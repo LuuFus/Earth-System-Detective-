@@ -45,10 +45,13 @@ export type SmokeOptions = {
   every?: number;
   /** Turbulent spreading, m²/s: how fast a plume widens. */
   diffusion?: number;
+  /** 0..1: how sooty the smoke is. Oil and fuel burn black; grass and wood burn grey. */
+  soot?: number;
 };
 
 export class SmokeSim {
   readonly life: number;
+  readonly soot: number;
   readonly tracks: Track[] = [];
   readonly sources: SmokeSource[];
   private readonly maxPower: number;
@@ -56,6 +59,7 @@ export class SmokeSim {
   constructor(sources: SmokeSource[], wind: WindAt, opts: SmokeOptions = {}) {
     this.sources = sources;
     this.life = opts.life ?? 18;
+    this.soot = Math.max(0, Math.min(1, opts.soot ?? 0));
     const burning = sources.reduce((a, s) => a + Math.max(0, s.t1 - s.t0), 0);
     const every = Math.max(opts.every ?? 0.5, burning / MAX_TRACKS);
     const k = opts.diffusion ?? 1500;

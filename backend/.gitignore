@@ -1,0 +1,7 @@
+# Raw downloads (rebuilt by the scripts)
+cache/
+# Personal NASA Earthdata token
+.env
+
+# Personal keys (FIRMS MAP_KEY and others)
+*.env

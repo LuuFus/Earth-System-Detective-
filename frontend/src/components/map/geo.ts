@@ -21,6 +21,11 @@ export function bordersGeo(b: GeoBorders): FC {
   return { type: 'FeatureCollection', features: [...lines(b.land, 'land'), ...lines(b.disputed, 'disputed'), ...lines(b.coast, 'coast')] };
 }
 
+/** Plain lines from flat [lon, lat, ...] arrays (regions, raions). */
+export function linesGeo(list: number[][]): FC {
+  return { type: 'FeatureCollection', features: list.map((l) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: pairs(l) } })) };
+}
+
 export function outlineGeo(c: GeoCountry): FC {
   return {
     type: 'FeatureCollection',
@@ -75,6 +80,77 @@ export function strikesGeo(list: { id: string; start: string; camera: { lat: num
       geometry: { type: 'Point' as const, coordinates: [s.camera.lon, s.camera.lat] },
     })),
   };
+}
+
+/** Refineries hit by strikes, named in the page's language, with how many strikes each had. */
+export function refineriesGeo(list: { id: string; country: string; name: { uk: string; en: string }; lat: number; lon: number; strikes: unknown[] }[], lang: 'uk' | 'en'): FC {
+  return {
+    type: 'FeatureCollection',
+    features: list.map((r) => ({ type: 'Feature' as const, properties: { id: r.id, country: r.country, name: r.name[lang], n: r.strikes.length }, geometry: { type: 'Point' as const, coordinates: [r.lon, r.lat] } })),
+  };
+}
+
+type ImageHost = { hasImage: (id: string) => boolean; addImage: (id: string, img: ImageData, o: { pixelRatio: number }) => void };
+
+/** Russian strikes and crimes of the occupation, with their kind and title. */
+export function attacksGeo(list: { id: string; kind: string; lat: number; lon: number }[], title: (i: number) => string): FC {
+  return {
+    type: 'FeatureCollection',
+    features: list.map((e, i) => ({ type: 'Feature' as const, properties: { id: e.id, kind: e.kind, title: title(i), order: list.length - i }, geometry: { type: 'Point' as const, coordinates: [e.lon, e.lat] } })),
+  };
+}
+
+/** A round badge with an icon in it (the globe's marks on the map), as image `id`. */
+export function addBadgeImage(map: ImageHost, id: string, path: string, color: string, ring = 'rgba(4,6,11,0.8)'): void {
+  if (map.hasImage(id)) return;
+  const size = 56;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 3, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = ring;
+  ctx.stroke();
+  const k = 1.9;
+  ctx.translate(size / 2 - 10 * k, size / 2 - 10 * k);
+  ctx.scale(k, k);
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#fff';
+  ctx.stroke(new Path2D(path));
+  map.addImage(id, ctx.getImageData(0, 0, size, size), { pixelRatio: 2 });
+}
+
+/** The refinery mark: a round badge with the plant drawn in it, the same icon as on the globe. */
+export function addRefineryImage(map: ImageHost, path: string, color: string): void {
+  if (map.hasImage('refinery')) return;
+  const size = 56;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 3, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#ff5a3c';
+  ctx.stroke();
+  // The icon's 20-unit box, centred in the badge.
+  const k = 1.9;
+  ctx.translate(size / 2 - 10 * k, size / 2 - 10 * k);
+  ctx.scale(k, k);
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#fff';
+  ctx.stroke(new Path2D(path));
+  map.addImage('refinery', ctx.getImageData(0, 0, size, size), { pixelRatio: 2 });
 }
 
 /** Cities of the Cities layer, named in the page's language. */

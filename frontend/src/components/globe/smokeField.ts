@@ -113,6 +113,7 @@ void main() {
 
 const PUFF_FRAGMENT = /* glsl */ `
 uniform sampler2D uMap;
+uniform float uSoot;
 varying vec2 vUv;
 varying float vAlpha;
 varying float vTone;
@@ -130,6 +131,10 @@ void main() {
   vec3 light = vec3(0.58, 0.56, 0.54);
   float boost = 1.45;
 #endif
+  // Burning oil and fuel: black over the fire and still dark grey far downwind, and denser.
+  dark = mix(dark, vec3(0.05, 0.045, 0.04), uSoot);
+  light = mix(light, light * 0.42, uSoot);
+  boost *= 1.0 + 0.45 * uSoot;
   vec3 col = mix(dark, light, vTone) * (0.72 + 0.42 * t.r);
   float a = min(1.0, t.a * vAlpha * boost);
   if (a < 0.004) discard;
@@ -204,7 +209,7 @@ export class SmokeField {
     const defines = placement.billboard ? { BILLBOARD: '' } : {};
     // Both sides: on the map the Mercator y axis points south, which turns the quads around.
     const common = { vertexShader: VERTEX, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, defines };
-    this.puffs = quadMesh(max, new THREE.ShaderMaterial({ ...common, fragmentShader: PUFF_FRAGMENT, uniforms: { uMap: { value: this.texture } } }));
+    this.puffs = quadMesh(max, new THREE.ShaderMaterial({ ...common, fragmentShader: PUFF_FRAGMENT, uniforms: { uMap: { value: this.texture }, uSoot: { value: 0 } } }));
     this.flames = quadMesh(400, new THREE.ShaderMaterial({ ...common, fragmentShader: FLAME_FRAGMENT, blending: THREE.AdditiveBlending }));
     this.puffs.mesh.renderOrder = 5;
     this.flames.mesh.renderOrder = 6;
@@ -219,6 +224,7 @@ export class SmokeField {
   update(sim: SmokeSim | null, t: number, now: number, worldPerPixel: number): void {
     this.object.visible = !!sim;
     if (!sim) return;
+    (this.puffs.mesh.material as THREE.ShaderMaterial).uniforms.uSoot.value = sim.soot;
     const { place, kmToWorld } = this.placement;
     const life = sim.life;
     const tracks = sim.tracks;

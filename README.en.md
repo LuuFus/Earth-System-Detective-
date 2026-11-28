@@ -170,7 +170,8 @@ power grid) under a before/after slider.
 
 ![Map of Ukraine: air quality, fires, the front line](docs/screenshots/ukraine-map.jpg)
 
-A separate 2D map (`/map?mode=ukraine`, MapLibre): Ukraine highlighted, its neighbours dimmed (zoomed
+A separate 2D map (`/map?mode=ukraine`, MapLibre). At first only the occupied territories (DeepState)
+are on; everything else (air, fires, strikes, radiation) is the user's choice. Ukraine highlighted, its neighbours dimmed (zoomed
 out to the world the dimming fades). Map styles: relief, satellite, OpenStreetMap.
 
 - **Air quality**: the AQI (US EPA scale) inside each bubble, coloured from "clean" to "hazardous".
@@ -192,7 +193,57 @@ out to the world the dimming fades). Map styles: relief, satellite, OpenStreetMa
   fire, and their list in the panel. Click one and the Smoke and wind scene opens right on the map:
   where the wind took the smoke, what the air was like in the towns, why it happened, what it led to
   and what to do. During a scene the live layers (air, radiation, fires of 48 hours) step aside, so
-  today is not mixed up with the past.
+  today is not mixed up with the past. Smoke from burning oil and fuel (the Vasylkiv depot, Azot) is
+  drawn black and denser, as it is.
+- **Russian strikes on Ukraine** (on the map and on the 3D Earth): mass attacks, strikes on towns and
+  the crimes of the occupation, each kind with its own icon. Every event comes from its Wikipedia
+  article with its sources: date, place, killed and injured, missiles and drones (for mass attacks),
+  a photo with its author and licence, a short account in Ukrainian. Big waves of missiles and drones
+  with no article of their own come from the timeline of strikes on the energy system. **What Russia
+  struck with**: each weapon (Shahed, Kh-101, Iskander, glide bombs, Tochka-U…) with its range,
+  warhead and speed from its Wikipedia article and a 3D model to turn around (Sketchfab; the model
+  loads only when asked for).
+- **Strikes on refineries** (on the map and on the 3D Earth): grey marks for the 23 Russian refineries
+  Ukrainian drones and missiles struck; yellow for Ukrainian plants Russia struck (Kremenchuk and
+  others). The plant's card: where it is, whose it is, its capacity, and every strike with its date
+  and links to the media (for Russia from the table of "Deep strike campaign", for Ukraine the dated
+  sentences of the plants' articles). What NASA FIRMS saw within 3 km of the plant ±1 day, up to
+  today (the yearly FIRMS archives, then the FIRMS API with a MAP_KEY). A Russian plant's card also
+  shows **what Ukraine strikes with**: Liutyi, FP-1, Neptune, Flamingo with 3D models. The plant's
+  place is refined by its flares in FIRMS.
+- **An event on the whole screen**: the card of an event, a strike, a smoke scene or a plant opens on
+  the whole screen for comfortable reading; "Back to the map" or Escape returns to the map or globe as
+  it was. A strike on the whole screen is the full account in the site's language (the Wikipedia
+  article's sections: what happened, the victims, what followed; a marked translation where there is
+  no Ukrainian article), a photo slider with authors and licences, a map of Ukraine with the places
+  the account names ("where it hit"), the weapons with what they are made of, and the press and
+  official sources the article cites. The weapons come from the whole article (sentences about other
+  attacks, claims and misidentifications do not count); the big waves have their own Ukrainian
+  Wikipedia articles ("Масований обстріл України …"). The map shows the neighbouring countries, place
+  names that do not overlap, and **red arrows** from where, by the account, the missiles and drones
+  were launched (the Kursk and Bryansk regions, Engels, the Caspian and Black Seas, occupied Crimea…;
+  the place is approximate, an arrow is a direction, not a track). For the blockade of Oleshky, the
+  **evacuation route** stop by stop (by bus through Crimea to Anapa, by plane to Gomel, then to the
+  Chernihiv region) after Radio Svoboda. Nature news items open the same way: a photo slider, "Facts"
+  from the article's infobox (area, depth, deaths, damage) and the detailed account.
+- **Every weapon** (a button under the strikes legend): a reference of Russia's drones, missiles and
+  bombs and Ukraine's weapons — Shahed, Geran-3, -4 and -5, Gerbera, Banderol, Lancet, Molniya, Kh-101,
+  Iskander-M and -K, Kinzhal, Zircon, glide bombs, UMPB, Orion, and Liutyi, FP-1, Neptune, Flamingo.
+  Each with range, warhead and speed (Wikipedia), a 3D model (Sketchfab) and **what it is made of**
+  from GUR "War&Sanctions": its main modules, how many foreign components were found, from which
+  countries and makers, with a link to GUR's page and its 3D model.
+- **View the fire** (in a refinery's card): how many days NASA's satellite saw the plant burning after
+  a strike, its power day by day, **the plant from space** — VIIRS true-colour pictures of each day of
+  the fire and of the day before the strike, with the fire dots (NASA Worldview) — and the air at the
+  plant before and after (PM2.5, CO, SO₂, NO₂ from the Copernicus CAMS model). **"Show the smoke on the
+  map"** plays a smoke scene on the globe or the map: the plant burns on the days the satellite saw
+  fire, and the real wind of those hours (ERA5) carries the smoke, with the air in the towns around.
+- If 3D graphics (WebGL 2) cannot start — say in Firefox with hardware acceleration off or a graphics
+  driver on its blocklist — the site shows the browser's reason and what to check instead of a black
+  screen.
+- **Districts when zooming in**: from close up, the lines between regions (oblasts, and the states
+  and provinces of the whole world); closer still, Ukraine's 136 raions since the 2020 reform. Thin
+  pale lines with no halo, so they never merge with country borders.
 - **Background radiation at stations around the world**: Ukraine from SaveEcoBot; Germany and Finland
   from the national networks BfS and STUK; elsewhere volunteers' counters of Safecast and
   Sensor.Community (less precise, the card says so). Each tag is a station with its number in µSv/h
@@ -313,14 +364,18 @@ the data series and checks whether the change is steady.
   light); the seasonal version for months and days.
 - **Sen's (Theil-Sen) slope**: how fast the change goes, with a confidence interval.
 - **Chart views**: years, months, days (daily NASA POWER data) and the seasonal cycle; the chart
-  zooms, pans, goes full screen and saves as an image or CSV.
+  zooms, pans, goes full screen and saves as an image or CSV. The **Simple** view shows the answer in
+  words and one chart; **Detailed** shows every number, the checks and the other charts.
 - **Comparison**: add region B — two countries or regions on one chart, and which changes faster.
   Countries are outlined on the globe, and the numbers are computed inside their borders only.
 - **All about the places**: two cities (or two points) side by side by everything the site can
   measure: population, area and density; industrial areas and factories from OpenStreetMap; green
   and vegetation (NDVI), summer surface heat (NASA MODIS); fires nearby, air quality and radiation
   now; mean temperature, rain and height. Green is better for people, red worse; each row says where
-  its number comes from.
+  its number comes from. **Population** comes from the GHSL urban centre database (European
+  Commission) for 2025, with how it changed in 10 years and **why**: births, deaths and migration in
+  the country (World Bank), the war for Ukraine, and whether the city loses people faster than its
+  country.
 - **"How it is computed"**: for each method, a plain explanation, the formula and the same
   computation on your data (S, Var(S), Z, p, slope, interval).
 - **GISTEMP layer**: the temperature anomaly for a year, the difference between two years and the
@@ -372,7 +427,7 @@ how to start, each part with a screenshot, how the data update, who it is for an
   OffscreenCanvas, so the map and globe keep moving during playback (about 45 frames a second).
 - Animations: springs from the design system (Jelly slider, Stat card).
 
-**Data** (`data-pipeline/`, Python): some servers do not serve browsers on other sites, so scripts
+**Data** (`backend/`, Python): some servers do not serve browsers on other sites, so scripts
 collect the data and publish it as files.
 
 - `build_live.py` — the NOAA GFS forecast (its own GRIB2 reader, no ecCodes), NASA FIRMS fires (VIIRS
@@ -384,6 +439,25 @@ collect the data and publish it as files.
 - `build_geo.py` — borders, labels and the city list (`cities.json`, Natural Earth).
 - `build_live.py` also gathers the background radiation of stations around the world
   (`radiation.json`: BfS, STUK, Safecast, Sensor.Community).
+- `build_refineries.py` — refinery strikes: the "Oil refineries" table of the Wikipedia article "Deep
+  strike campaign" (each strike's dates and links), coordinates from the plants' articles refined by
+  NASA FIRMS flares, and a check of each 2022–2025 strike in the yearly FIRMS (VIIRS) archives.
+- `build_war_events.py` — Russian strikes and crimes of the occupation from their Wikipedia articles
+  (infobox, photo, first paragraph in Ukrainian and English) and the big waves from the timeline of
+  strikes on the energy system.
+- `build_weapons.py` — the weapons: range, warhead and speed from their Wikipedia articles, Sketchfab
+  3D models with their authors and licences.
+- `build_gur_parts.py` — what the weapons are made of: modules, components, countries and makers from
+  GUR "War&Sanctions" (facts and links only; GUR's 3D models are not copied).
+- `build_war_details.py` — each strike's full account: the article's sections, photos, the places with
+  coordinates and the sources; translations for events with no Ukrainian article are in
+  `backend/war/war_translations_uk.json`.
+- `backend/news/build_news_details.py` — the same for nature news: sections, photos and facts.
+- `build_ua_refineries.py` — Ukrainian refineries struck by Russia: the dated sentences of the
+  plants' articles with their references, and the FIRMS check.
+- `build_districts.py` — region lines of the world (Natural Earth) and Ukraine's raions (OCHA COD-AB).
+- `build_population.py` — the population of 11,422 cities of the world, 1975–2030 (GHSL), and the
+  births, deaths and migration of countries (World Bank).
 - `build_front_history.py` — the occupation timeline: one DeepState map version a week since April
   2022, only what is occupied inside Ukraine; areas counted on a 0.005° grid, outlines simplified
   (numpy only).
@@ -414,7 +488,7 @@ npm run dev
 ```
 
 The browser opens by itself. While `npm run dev` runs, the server refreshes fires and air every hour
-(and the GFS forecast once it is over 6 hours old) by running `data-pipeline/build_live.py` (Python
+(and the GFS forecast once it is over 6 hours old) by running `backend/live/build_live.py` (Python
 with numpy). By hand: `npm run live`.
 
 **WAQI air quality.** Get a free token at https://aqicn.org/data-platform/token/ and put it in
@@ -466,7 +540,7 @@ collected, the site is built and published to the `gh-pages` branch, which GitHu
 | `frontend/tests/reference/` | Reference statistics from SciPy |
 | `frontend/src/i18n/` | Ukrainian and English text |
 | `frontend/public/data/` | Prepared data: GISTEMP, borders, fire stories |
-| `data-pipeline/` | Python scripts that collect and prepare data |
+| `backend/` | Python scripts that collect and prepare data, by topic: `live/`, `climate/`, `fires/`, `war/`, `geo/`, `population/`, `news/` (see `backend/README.md`) |
 | `docs/screenshots/` | Screenshots for this README |
 | `DESIGN.md` | Design system: colours, type, components |
 
@@ -476,7 +550,7 @@ NASA GISS (GISTEMP v4), NASA GIBS, NASA POWER (MERRA-2), NASA Ozone Watch, OMI, 
 NASA Black Marble, NASA Image and Video Library, NASA JSC Crew Earth Observations; NOAA GFS; NOAA
 Storm Prediction Center; RainViewer; Open-Meteo; Copernicus CAMS via Open-Meteo; DeepState;
 SaveEcoBot (air and background radiation); Sensor.Community; World Air Quality Index (WAQI);
-NASA Earth Observatory; CEOBS; UNEP; the IAEA (via the World Nuclear Association); Ukraine's State
+NASA Earth Observatory; CEOBS; UNEP; Wikipedia ("Deep strike campaign", the articles of plants, strikes and weapons, the timeline of strikes on the energy system) and the media it cites (in each strike's card); 3D weapon models from Sketchfab (authors and licences in the card); weapon components from Ukraine's Defence Intelligence (GUR), "War&Sanctions"; the air at refineries from Copernicus CAMS via Open-Meteo; pictures of the plants from NASA Worldview (VIIRS); the wind for a refinery's smoke from the ERA5 reanalysis via Open-Meteo; the Oleshky evacuation route after Radio Svoboda; strike photos from Wikimedia Commons and Wikipedia (authors and licences in the card); the GHS Urban Centre Database (European Commission, JRC); the World Bank (WDI, CC BY 4.0); OCHA COD-AB district boundaries (CC BY-IGO); the NASA FIRMS API; the IAEA (via the World Nuclear Association); Ukraine's State
 Environmental Inspectorate, State Forest Resources Agency and State Emergency Service; the Initiative
 on GHG Accounting of War; IAEA, EBRD, EPRS, AP and UATV videos on YouTube; Open-Meteo town search
 (GeoNames); the list of occupied

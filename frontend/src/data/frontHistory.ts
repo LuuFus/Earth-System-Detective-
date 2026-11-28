@@ -1,5 +1,5 @@
 // The occupied territory of Ukraine week by week since 2022 (DeepState), built by
-// data-pipeline/build_front_history.py, and a painter that plays it smoothly: each week is drawn
+// backend/war/build_front_history.py, and a painter that plays it smoothly: each week is drawn
 // once (occupied area, plus what was captured and liberated in the last weeks, fading with age),
 // and the picture between two weeks is a cross-dissolve of the two.
 

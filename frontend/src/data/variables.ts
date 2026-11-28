@@ -49,7 +49,7 @@ export type SeriesSource =
   | { kind: 'power'; parameter: 'T2M' | 'PRECTOTCORR' | 'GWETROOT' | 'RH2M' | 'TS'; aggregate: 'mean' | 'total' | 'percent' }
   | { kind: 'ozonehole' }
   /**
-   * A monthly grid built by data-pipeline (public/data/<file>.json + .bin), shown divided by `unit`.
+   * A monthly grid built by backend (public/data/<file>.json + .bin), shown divided by `unit`.
    * `sum`: counts, added up over the cells and the months; `mean`: averaged over the area.
    */
   | {
@@ -685,9 +685,9 @@ export const groups: { id: Variable['group']; name: Text }[] = [
 ];
 
 /** The date shown for a variable in a given year (and month for monthly layers). */
-export function imageryDate(img: Imagery, year: number, month = img.month): string {
+export function imageryDate(img: Imagery, year: number, month = img.month, day?: number): string {
   const mm = String(month).padStart(2, '0');
-  const dd = String(img.time === 'daily' ? img.day ?? 15 : 1).padStart(2, '0');
+  const dd = String(img.time === 'daily' ? (day ?? img.day ?? 15) : 1).padStart(2, '0');
   const date = `${year}-${mm}-${dd}`;
   if (date < img.first) return img.first;
   if (date > img.last) return img.last;

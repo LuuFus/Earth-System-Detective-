@@ -38,7 +38,7 @@ jobs:
       - name: Live data (weather, fires)
         run: |
           pip install --quiet numpy
-          python data-pipeline/build_live.py
+          python backend/live/build_live.py
 
       - name: Install
         working-directory: frontend

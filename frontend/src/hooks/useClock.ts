@@ -3,8 +3,7 @@
 // through `onTime`; the component re-renders only when the shown time moves on a little.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-export type Speed = 1 | 2 | 4;
+import type { Speed } from '../components/studio/SpeedPicker';
 
 export function useClock(length: number, rate: number, onTime: (hours: number) => void, opts: { autoplay?: boolean; loop?: boolean } = {}) {
   const { autoplay = false, loop = false } = opts;
@@ -57,6 +56,5 @@ export function useClock(length: number, rate: number, onTime: (hours: number) =
     if (!playing && clock.current >= length) seek(0);
     setPlaying(!playing);
   }, [playing, length, seek]);
-  const nextSpeed = useCallback(() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1)), []);
-  return { hours, playing, speed, seek, toggle, nextSpeed };
+  return { hours, playing, speed, seek, toggle, setSpeed };
 }

@@ -1,4 +1,4 @@
-// Map reference layers from Natural Earth (public domain), built by data-pipeline/build_geo.py:
+// Map reference layers from Natural Earth (public domain), built by backend/geo/build_geo.py:
 // country outlines for comparing two countries, and borders, coastlines, capitals, seas and
 // rivers for the globe.
 // Natural Earth draws Crimea as Russian; the build moves it to Ukraine.
@@ -30,10 +30,27 @@ export type GeoLabels = {
 
 /** Land borders (international, and disputed drawn fainter) and coastlines; flat lon, lat lines. */
 export type GeoBorders = { land: number[][]; disputed: number[][]; coast: number[][] };
+/** Lines between regions of the world and between Ukraine's raions (backend/geo/build_districts.py). */
+export type GeoDistricts = { admin1: number[][]; raions: number[][] };
 
 const base = `${import.meta.env.BASE_URL}data/geo/`;
 
 let countriesPromise: Promise<Map<string, GeoCountry>> | null = null;
+let districtsPromise: Promise<GeoDistricts> | null = null;
+
+/** Regions and raions: loaded only when the view comes close (about 2 MB). */
+export function loadDistricts(): Promise<GeoDistricts> {
+  if (!districtsPromise) {
+    const get = (name: string) =>
+      fetch(`${base}${name}`).then((r) => {
+        if (!r.ok) throw new Error(`${name} ${r.status}`);
+        return r.json() as Promise<{ lines: number[][] }>;
+      });
+    districtsPromise = Promise.all([get('admin1.json'), get('raions-ua.json')]).then(([a, r]) => ({ admin1: a.lines, raions: r.lines }));
+    districtsPromise.catch(() => (districtsPromise = null));
+  }
+  return districtsPromise;
+}
 let labelsPromise: Promise<GeoLabels> | null = null;
 
 export function loadCountries(): Promise<Map<string, GeoCountry>> {

@@ -163,26 +163,26 @@ https://luufus.github.io/Earth-System-Detective-/ (під час збірки `V
 ## Оновлення кліматичних даних
 
 ```bash
-python data-pipeline/build_gistemp.py            # з кореня репозиторію
-python data-pipeline/build_gistemp.py --refresh  # скачати найсвіжіший файл GISTEMP
+python backend/climate/build_gistemp.py            # з кореня репозиторію
+python backend/climate/build_gistemp.py --refresh  # скачати найсвіжіший файл GISTEMP
 ```
 
 Скрипт качає `gistemp1200_GHCNv4_ERSSTv5.nc.gz` (~26 МБ) з NASA GISS у
-`data-pipeline/cache/` (не потрапляє в git), усереднює кожну клітинку по
+`backend/cache/` (не потрапляє в git), усереднює кожну клітинку по
 календарних роках (щонайменше 9 місяців з даними) і пише
 `public/data/gistemp/annual.bin` та `meta.json`. Потрібен Python з numpy і scipy.
 
 Інші скрипти:
 
 ```bash
-python data-pipeline/build_ozone.py        # NASA Ozone Watch: площа озонової діри по роках
-python data-pipeline/build_occupation.py   # офіційний перелік ТОТ + межі громад з OpenStreetMap
-python data-pipeline/build_geo.py          # Natural Earth: кордони країн, столиці, моря, річки
-python data-pipeline/build_front_history.py # DeepState: окуповане щотижня з квітня 2022 (≈ 250 версій, кеш у cache/front)
+python backend/climate/build_ozone.py        # NASA Ozone Watch: площа озонової діри по роках
+python backend/war/build_occupation.py   # офіційний перелік ТОТ + межі громад з OpenStreetMap
+python backend/geo/build_geo.py          # Natural Earth: кордони країн, столиці, моря, річки
+python backend/war/build_front_history.py # DeepState: окуповане щотижня з квітня 2022 (≈ 250 версій, кеш у cache/front)
 ```
 
 `build_geo.py` качає шари Natural Earth (~20 МБ GeoJSON з
-github.com/nvkelso/natural-earth-vector) у `data-pipeline/cache/naturalearth/`,
+github.com/nvkelso/natural-earth-vector) у `backend/cache/naturalearth/`,
 спрощує лінії й пише `public/data/geo/countries.json` (~550 КБ: контури 237
 країн для порівняння) і `labels.json` (~170 КБ: 200 столиць, 125 морів і
 океанів, 160 річок). Українські назви країн, столиць і морів — з Natural Earth,
@@ -201,14 +201,14 @@ github.com/nvkelso/natural-earth-vector) у `data-pipeline/cache/naturalearth/`,
 `--docx URL URL URL --edition ДД.ММ.РРРР`.
 
 Для даних NASA Earthdata потрібен безкоштовний токен Earthdata Login: скопіюйте
-`data-pipeline/.env.example` у `data-pipeline/.env` і вставте токен туди (не в
+`backend/.env.example` у `backend/.env` і вставте токен туди (не в
 `.env.example`!). Файл `.env` у git не потрапляє.
 
 ```bash
-python data-pipeline/build_no2.py         # OMI NO₂ над Україною, щомісяця з 2005 року (~35 хв)
-python data-pipeline/build_modis.py ndvi  # MODIS рослинність (NDVI), щомісяця з 2000 року
-python data-pipeline/build_modis.py lst   # MODIS температура поверхні суші вдень
-python data-pipeline/build_fires.py       # NASA FIRMS: пожежі в Україні по місяцях, з 2012 року (токен не потрібен)
+python backend/climate/build_no2.py         # OMI NO₂ над Україною, щомісяця з 2005 року (~35 хв)
+python backend/climate/build_modis.py ndvi  # MODIS рослинність (NDVI), щомісяця з 2000 року
+python backend/climate/build_modis.py lst   # MODIS температура поверхні суші вдень
+python backend/fires/build_fires.py       # NASA FIRMS: пожежі в Україні по місяцях, з 2012 року (токен не потрібен)
 ```
 
 `build_no2.py` бере щоденні файли OMNO2d v003 через хмарний OPeNDAP NASA і

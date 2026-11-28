@@ -14,7 +14,7 @@ import { useSearchParams } from 'react-router-dom';
 import { CountrySearch, type Found } from '../components/CountrySearch';
 import { SmokeMapLayer } from '../components/map/smokeMapLayer';
 import { SmokeSim, type SmokeSource } from '../components/globe/smoke';
-import { SmokePlayer } from '../components/studio/SmokePlayer';
+import { RefineryPlayer, SmokePlayer } from '../components/studio/SmokePlayer';
 import { useLoaded } from '../hooks/useLoaded';
 import { useSmoke, type SmokeTarget } from '../hooks/useSmoke';
 import { WAR_STORIES } from '../data/smokeScenes';
@@ -27,7 +27,15 @@ import { useSmokeText } from '../i18n/smoke';
 import { useNavigate } from 'react-router-dom';
 import { FlowLayer, type Projection } from '../components/globe/flow';
 import { StationLayer, type Stations } from '../components/globe/stations';
-import { addFlameImages, bordersGeo, citiesGeo, firesGeo, frontGeo, maskGeo, outlineGeo, strikesGeo, warGeo } from '../components/map/geo';
+import { addBadgeImage, addFlameImages, linesGeo, addRefineryImage, attacksGeo, bordersGeo, citiesGeo, firesGeo, frontGeo, maskGeo, outlineGeo, refineriesGeo, strikesGeo, warGeo } from '../components/map/geo';
+import { RefineryCard } from '../components/studio/RefineryCard';
+import { useStudio } from '../i18n/useStudio';
+import { PATHS } from '../components/studio/Icon';
+import { loadAllRefineries, REFINERY_COLOR, REFINERY_UA_COLOR } from '../data/refineries';
+import { loadWarEvents, WAR_KINDS, warTitle, type WarKind } from '../data/warEvents';
+import { WarEventCard } from '../components/studio/WarEventCard';
+import { WarLegendKinds } from '../components/studio/LivePanels';
+import { whenText } from '../data/hints';
 import { AirCard } from '../components/studio/AirCard';
 import { RadCard } from '../components/studio/RadCard';
 import { OccupationPlayer } from '../components/studio/OccupationPlayer';
@@ -39,7 +47,7 @@ import { JellySlider } from '../components/ui/JellySlider';
 import { isOld, mergeAir, type AirStation } from '../data/air';
 import { useWaqi, WAQI_TOKEN } from '../data/waqi';
 import { countries } from '../data/countries';
-import { countryName, loadBorders, loadCountries } from '../data/geo';
+import { countryName, loadBorders, loadCountries, loadDistricts } from '../data/geo';
 import { worldView, type FieldView, type GridFrame } from '../data/field';
 import { paintFieldAsync } from '../data/fieldPainter';
 import { ago, airqBounds, fieldValue, isAirKind, loadAir, loadAirq, loadFires, loadFrame, nearestFrame, useLiveManifest, type AirPoint, type FieldKind, type LiveFires, type LiveManifest, type WeatherFrame } from '../data/live';
@@ -105,7 +113,7 @@ const LAYER_IDS = (id: string) => [`${id}-fill`, `${id}-line`, `${id}-dot`, `${i
 
 /** The fire or city nearest a click, within a few pixels (small markers are hard to hit exactly). */
 function pickAt(map: MlMap, p: { x: number; y: number }) {
-  const layers = ['strikes-dot', 'fires-icon', 'fires-dot', 'cities-dot'].filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+  const layers = ['attacks-icon', 'refineries-icon', 'strikes-dot', 'fires-icon', 'fires-dot', 'cities-dot'].filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
   if (!layers.length) return null;
   const r = 10;
   const found = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers });
@@ -172,7 +180,9 @@ export default function MapPage() {
   const [particles, setParticles] = useStored<'on' | 'off'>('wm-particles', 'on');
   const [weatherOver, setWeatherOver] = useStored<'on' | 'off'>('map-ua-weather', 'off');
   const weather = !uaMode || weatherOver === 'on';
-  const [ua, setUa] = useState({ aqi: true, fires: true, front: true, war: false, radiation: false, strikes: true });
+  const studio = useStudio();
+  // On opening only the occupied territories (DeepState) are on; every other layer is the user's choice.
+  const [ua, setUa] = useState({ aqi: false, fires: false, front: true, war: false, radiation: false, strikes: false, refineries: false, attacks: false });
   // The occupation timeline: DeepState week by week since 2022, played in place of the front.
   const [occOpen, setOccOpen] = useState(false);
   const [occ, setOcc] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; history: OccHistory | null }>({ status: 'idle', history: null });
@@ -438,9 +448,14 @@ export default function MapPage() {
   }, [uaMode, base]);
 
   // ---------- Ukraine layers ----------
-  const setGeo = useCallback((id: string, data: GeoJSON.FeatureCollection | null, add: (map: MlMap) => void) => {
+  const setGeo = useCallback(function setGeoLayer(id: string, data: GeoJSON.FeatureCollection | null, add: (map: MlMap) => void) {
     const map = mapRef.current;
     if (!map) return;
+    // A layer that arrives while the style is (re)loading waits for it: adding then would throw.
+    if (!map.isStyleLoaded()) {
+      map.once('idle', () => setGeoLayer(id, data, add));
+      return;
+    }
     if (!data) {
       for (const l of LAYER_IDS(id)) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', 'none');
       return;
@@ -453,6 +468,37 @@ export default function MapPage() {
     }
     for (const l of LAYER_IDS(id)) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', 'visible');
   }, []);
+
+  // Regions of the world and Ukraine's raions: fetched once the map comes close, drawn under the
+  // borders as thin dashes (regions from zoom 4, raions from zoom 6.3) so they never look like one.
+  const [districtsWanted, setDistrictsWanted] = useState(false);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !base || districtsWanted) return;
+    const check = () => map.getZoom() >= 4 && setDistrictsWanted(true);
+    check();
+    map.on('zoomend', check);
+    return () => {
+      map.off('zoomend', check);
+    };
+  }, [base, districtsWanted]);
+  const districts = useLoaded(loadDistricts, districtsWanted);
+  useEffect(() => {
+    if (!base || !districts) return;
+    const under = (map: MlMap) => (map.getLayer('borders-halo') ? 'borders-halo' : undefined);
+    setGeo('admin1', linesGeo(districts.admin1), (map) =>
+      map.addLayer(
+        { id: 'admin1-line', type: 'line', source: 'admin1', minzoom: 4, paint: { 'line-color': '#c9d6ea', 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.6, 9, 1.4], 'line-dasharray': [3, 2] } },
+        under(map),
+      ),
+    );
+    setGeo('raions', linesGeo(districts.raions), (map) =>
+      map.addLayer(
+        { id: 'raions-line', type: 'line', source: 'raions', minzoom: 6.3, paint: { 'line-color': '#c9d6ea', 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 6.3, 0.6, 10, 1.1], 'line-dasharray': [1, 2] } },
+        under(map),
+      ),
+    );
+  }, [base, districts, setGeo]);
 
   // Front line (DeepState), newest version.
   useEffect(() => {
@@ -582,6 +628,69 @@ export default function MapPage() {
       });
     });
   }, [base, uaMode, ua.strikes, warStories, lang, setGeo]);
+
+  // Russian refineries struck by Ukraine: a badge on each, a card with every strike and its sources.
+  const refineries = useLoaded(loadAllRefineries, uaMode && ua.refineries);
+  const plants = useMemo(() => (refineries ? [...refineries.ru.refineries, ...(refineries.ua?.refineries ?? [])] : []), [refineries]);
+  const [refCard, setRefCard] = useState<string | null>(null);
+  useEffect(() => {
+    if (!base) return;
+    if (!uaMode || !ua.refineries || !refineries) return setGeo('refineries', null, () => undefined);
+    setGeo('refineries', refineriesGeo(plants, lang), (map) => {
+      addRefineryImage(map, PATHS.refinery, REFINERY_COLOR);
+      addBadgeImage(map, 'refinery-ua', PATHS.refinery, REFINERY_UA_COLOR, '#ff5a3c');
+      map.addLayer({
+        id: 'refineries-icon',
+        type: 'symbol',
+        source: 'refineries',
+        layout: {
+          'icon-image': ['case', ['==', ['get', 'country'], 'UA'], 'refinery-ua', 'refinery'],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 1.15],
+          'icon-allow-overlap': true,
+          'text-field': ['step', ['zoom'], '', 5.5, ['get', 'name']],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 11.5,
+          'text-anchor': 'left',
+          'text-offset': [1.4, 0],
+          'text-optional': true,
+          'symbol-sort-key': ['-', 0, ['get', 'n']],
+        },
+        paint: { 'text-color': '#e4e9f2', 'text-halo-color': '#0b0e14', 'text-halo-width': 1.6 },
+      });
+    });
+  }, [base, uaMode, ua.refineries, refineries, plants, lang, setGeo]);
+
+  // Russian strikes on Ukraine and the crimes of the occupation: a badge of its kind on each.
+  // Also for the occupation timeline, which lists the events of each week.
+  const warEvents = useLoaded(loadWarEvents, uaMode && (ua.attacks || occOpen));
+  const [warCard, setWarCard] = useState<string | null>(null);
+  useEffect(() => {
+    if (!base) return;
+    if (!uaMode || !ua.attacks || !warEvents) return setGeo('attacks', null, () => undefined);
+    const list = warEvents.events;
+    setGeo('attacks', attacksGeo(list, (i) => warTitle(list[i], lang, (d) => studio.war.wave(whenText({ from: d }, lang)))), (map) => {
+      for (const k of Object.keys(WAR_KINDS) as WarKind[]) addBadgeImage(map, `war-${k}`, PATHS[WAR_KINDS[k].icon], WAR_KINDS[k].color);
+      map.addLayer({
+        id: 'attacks-icon',
+        type: 'symbol',
+        source: 'attacks',
+        layout: {
+          'icon-image': ['concat', 'war-', ['get', 'kind']],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.75, 9, 1.1],
+          'icon-allow-overlap': true,
+          'symbol-sort-key': ['get', 'order'],
+          'text-field': ['step', ['zoom'], '', 7, ['get', 'title']],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 11,
+          'text-anchor': 'left',
+          'text-offset': [1.3, 0],
+          'text-optional': true,
+          'text-max-width': 14,
+        },
+        paint: { 'text-color': '#ffe1e6', 'text-halo-color': '#0b0e14', 'text-halo-width': 1.6 },
+      });
+    });
+  }, [base, uaMode, ua.attacks, warEvents, lang, setGeo, studio.war]);
 
   // Fires of the last 48 hours (also used by the station cards).
   const [fires, setFires] = useState<LiveFires | null>(null);
@@ -772,13 +881,16 @@ export default function MapPage() {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [liveSmoke, sceneSmoke, view, smokeLayer]);
-  // Hide the smoke and the card when the fires layer goes.
+  // Hide a live fire's smoke and its card when the fires layer goes. A strike's smoke scene has
+  // nothing to do with that layer (which is off at first), so it stays.
   useEffect(() => {
     if (!uaMode || !ua.fires) {
       setFireCard(null);
-      stopSmoke();
+      if (smokeFire) stopSmoke();
     }
-  }, [uaMode, ua.fires, stopSmoke]);
+    // Only when the layer or the mode changes, not on every new close function.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uaMode, ua.fires]);
   // A strike's smoke scene: the live smoke and the fire card make room for it.
   const openStrike = useCallback(
     (story: FireStory) => {
@@ -790,12 +902,14 @@ export default function MapPage() {
     [smoke, cityList, lang],
   );
   // What the map's click handler needs, kept current without binding the handler again.
-  const pickRef = useRef<{ cityList: WorldCity[] | null; warStories: FireStory[] | null; onCity: (c: WorldCity) => void; onFire: (i: number, x: number, y: number) => void; onStrike: (s: FireStory) => void }>({
+  const pickRef = useRef<{ cityList: WorldCity[] | null; warStories: FireStory[] | null; onCity: (c: WorldCity) => void; onFire: (i: number, x: number, y: number) => void; onStrike: (s: FireStory) => void; onRefinery: (id: string) => void; onWar: (id: string) => void }>({
     cityList,
     warStories,
     onCity: (c) => setCityCard(cityPlace(c)),
     onFire: (i, x, y) => setFireCard({ i, x, y }),
     onStrike: () => undefined,
+    onRefinery: (id) => setRefCard(id),
+    onWar: (id) => setWarCard(id),
   });
   useEffect(() => {
     pickRef.current.cityList = cityList;
@@ -842,11 +956,15 @@ export default function MapPage() {
     if (!map || !view || !radData) return;
     radLayer.draw(view);
     const raf = requestAnimationFrame(() => radLayer.draw(view));
-    const redraw = () => radLayer.draw(view);
+    // While the map moves the tags keep their places; they are placed afresh once it stops.
+    const redraw = () => radLayer.draw(view, true);
+    const settle = () => radLayer.draw(view);
     map.on('move', redraw);
+    map.on('moveend', settle);
     return () => {
       cancelAnimationFrame(raf);
       map.off('move', redraw);
+      map.off('moveend', settle);
     };
   }, [radData, radLayer, view]);
   const [radCard, setRadCard] = useState<{ i: number; x: number; y: number; pinned: boolean } | null>(null);
@@ -882,22 +1000,27 @@ export default function MapPage() {
     stationsLayer.canvas.hidden = !stationData;
     const map = mapRef.current;
     // The radiation tags step aside for the bubbles: they are placed again after every bubble draw.
-    const tags = () => view && radLayer.active && radLayer.draw(view);
+    const tags = (keep = false) => view && radLayer.active && radLayer.draw(view, keep);
     if (!map || !view || !stationData) {
       tags();
       return;
     }
-    const redraw = () => {
-      stationsLayer.draw(view);
-      tags();
+    // While the map moves the bubbles keep their places; they are placed afresh once it stops.
+    const redraw = (keep = false) => {
+      stationsLayer.draw(view, keep);
+      tags(keep);
     };
+    const moving = () => redraw(true);
+    const settle = () => redraw();
     redraw();
     // Once more on the next frame, when the map has settled after a change of size or data.
-    const raf = requestAnimationFrame(redraw);
-    map.on('move', redraw);
+    const raf = requestAnimationFrame(settle);
+    map.on('move', moving);
+    map.on('moveend', settle);
     return () => {
       cancelAnimationFrame(raf);
-      map.off('move', redraw);
+      map.off('move', moving);
+      map.off('moveend', settle);
     };
   }, [stationData, stationsLayer, radLayer, view]);
   const [airCard, setAirCard] = useState<{ i: number; x: number; y: number; pinned: boolean } | null>(null);
@@ -938,6 +1061,8 @@ export default function MapPage() {
         return;
       }
       const hit = pickAt(map, e.point);
+      if (hit?.layer.id === 'refineries-icon') return pickRef.current.onRefinery(String(hit.properties?.id));
+      if (hit?.layer.id === 'attacks-icon') return pickRef.current.onWar(String(hit.properties?.id));
       if (hit?.layer.id === 'strikes-dot') {
         const story = pickRef.current.warStories?.find((s) => s.id === hit.properties?.id);
         if (story) pickRef.current.onStrike(story);
@@ -1380,6 +1505,10 @@ export default function MapPage() {
                 ))}
               </div>
             )}
+            <Switch checked={ua.attacks} onChange={() => toggle('attacks')} label={studio.war.layer} />
+            {ua.attacks && <WarLegendKinds count={warEvents ? warEvents.events.length : null} />}
+            <Switch checked={ua.refineries} onChange={() => toggle('refineries')} label={studio.refinery.layer} />
+            {ua.refineries && <p className="note">{studio.refinery.layerNote}</p>}
             <Switch checked={ua.radiation} onChange={() => toggle('radiation')} label={t.ukraine.radiation} />
             <div className="wm-sep" />
             {manifest?.airq && (
@@ -1520,6 +1649,40 @@ export default function MapPage() {
           onClose={smoke.close}
         />
       )}
+      {smoke.state?.kind === 'refinery' && (
+        <RefineryPlayer
+          key={`${smoke.state.plant.id}|${smoke.state.strike}|${smoke.state.status}`}
+          plant={smoke.state.plant.name}
+          strike={smoke.state.strike}
+          days={smoke.state.days}
+          start={smoke.state.start}
+          hours={smoke.state.hours}
+          status={smoke.state.status}
+          towns={smoke.state.towns}
+          onTime={(h) => smoke.layer.setTime(h)}
+          onClose={smoke.close}
+        />
+      )}
+      {warCard && warEvents && (ua.attacks || occOpen) && uaMode && (() => {
+        const e = warEvents.events.find((x) => x.id === warCard);
+        return e ? <WarEventCard key={e.id} event={e} onClose={() => setWarCard(null)} /> : null;
+      })()}
+      {refCard && refineries && ua.refineries && uaMode && (() => {
+        const r = plants.find((x) => x.id === refCard);
+        return r ? (
+          <RefineryCard
+            key={r.id}
+            refinery={r}
+            data={r.country === 'UA' && refineries.ua ? refineries.ua : refineries.ru}
+            onClose={() => setRefCard(null)}
+            onSmoke={(s) => {
+              setRefCard(null);
+              if (smokeFire) stopSmoke();
+              smoke.openRefinery({ id: r.id, name: r.name[lang], lat: r.lat, lon: r.lon }, s.date, s.fire ?? [], cityList ?? [], lang);
+            }}
+          />
+        ) : null;
+      })()}
       {radCard && !airCard && radiation[radCard.i] && <RadCard station={radiation[radCard.i]} x={radCard.x} y={radCard.y} pinned={radCard.pinned} onClose={() => setRadCard(null)} />}
       {airCard && air[airCard.i] && <AirCard station={air[airCard.i]} x={airCard.x} y={airCard.y} pinned={airCard.pinned} frame={frame} fires={fires} onClose={() => setAirCard(null)} />}
 
@@ -1541,7 +1704,20 @@ export default function MapPage() {
 
       <MapStyleButton style={style} onStyle={setStyle} />
 
-      {uaMode && occOpen && occ.history && <OccupationPlayer className="occ-player--map" history={occ.history} onPos={onOccPos} onClose={() => setOccOpen(false)} />}
+      {uaMode && occOpen && occ.history && (
+        <OccupationPlayer
+          className="occ-player--map"
+          history={occ.history}
+          onPos={onOccPos}
+          onClose={() => setOccOpen(false)}
+          events={warEvents?.events}
+          onEvent={(e) => {
+            setRefCard(null);
+            setWarCard(e.id);
+            if (!e.wide) mapRef.current?.flyTo({ center: [e.lon, e.lat], zoom: Math.max(mapRef.current.getZoom(), 7), duration: 1200 });
+          }}
+        />
+      )}
       {uaMode && occOpen && !occ.history && (
         <p className="wm-status" role="status">
           {occ.status === 'error' ? t.occupation.error : t.occupation.loading}

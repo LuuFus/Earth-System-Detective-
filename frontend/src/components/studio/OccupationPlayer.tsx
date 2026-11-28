@@ -2,13 +2,16 @@
 // with the date, the occupied area, what was captured and liberated that week, and a chart of the
 // area with key dates. The map itself is painted by the page (globe or 2D map) through `onPos`.
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { OCC_COLORS, OCC_EVENTS, TRAIL, frameAt, type OccHistory } from '../../data/frontHistory';
 import { whenText } from '../../data/hints';
+import { WAR_KINDS, warTitle, type WarEvent } from '../../data/warEvents';
+import { useStudio } from '../../i18n/useStudio';
 import { useI18n } from '../../i18n/I18n';
 import { useLiveText } from '../../i18n/live';
 import { JellySlider } from '../ui/JellySlider';
 import { Icon } from './Icon';
+import { SpeedPicker, type Speed } from './SpeedPicker';
 
 type Props = {
   history: OccHistory;
@@ -16,20 +19,24 @@ type Props = {
   onPos: (pos: number, playing: boolean) => void;
   onClose: () => void;
   className?: string;
+  /** Strikes and crimes of the occupation: ticks on the chart and the week's list. */
+  events?: WarEvent[] | null;
+  onEvent?: (e: WarEvent) => void;
 };
 
 /** Weeks per second at 1×: the whole timeline in about a minute and a half. */
 const RATE = 3;
 
-export function OccupationPlayer({ history, onPos, onClose, className = '' }: Props) {
+export function OccupationPlayer({ history, onPos, onClose, className = '', events, onEvent }: Props) {
   const { lang } = useI18n();
+  const war = useStudio().war;
   const t = useLiveText().occupation;
   const live = useLiveText();
   const frames = history.frames;
   const last = frames.length - 1;
   const [pos, setPos] = useState(0);
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState<1 | 2 | 4>(1);
+  const [speed, setSpeed] = useState<Speed>(1);
   const clock = useRef(0);
   const cb = useRef(onPos);
   useEffect(() => {
@@ -77,6 +84,26 @@ export function OccupationPlayer({ history, onPos, onClose, className = '' }: Pr
   const captured = f.captured >= 5 && !f.pre && k > 0 && !frames[k - 1].pre ? f.captured : 0;
   const liberated = f.liberated >= 5 && !f.pre && k > 0 && !frames[k - 1].pre ? f.liberated : 0;
 
+  // Each event goes with the weekly map it follows; those before the first one (spring 2022) with
+  // the first week of the war.
+  const byFrame = useMemo(() => {
+    const out = new Map<number, WarEvent[]>();
+    for (const e of events ?? []) {
+      const i = eventFrame(history, e);
+      out.set(i, [...(out.get(i) ?? []), e]);
+    }
+    return out;
+  }, [events, history]);
+  const weekEvents = f.pre ? [] : (byFrame.get(k) ?? []);
+  // A busy week (the first of the war has many) shows a few, the rest on request.
+  const [allWeek, setAllWeek] = useState<number | null>(null);
+  const shownEvents = allWeek === k ? weekEvents : weekEvents.slice(0, 3);
+  const openEvent = (e: WarEvent) => {
+    setPlaying(false);
+    onEvent?.(e);
+  };
+  const titleOf = (e: WarEvent) => warTitle(e, lang, (d) => war.wave(whenText({ from: d }, lang)));
+
   const onPlay = (on: boolean) => {
     if (on && clock.current >= last) seek(0, true);
     setPlaying(on);
@@ -122,17 +149,52 @@ export function OccupationPlayer({ history, onPos, onClose, className = '' }: Pr
             <span className="occ-player__label">{t.noChange}</span>
           )}
         </p>
+        {weekEvents.length > 0 && (
+          <ul className="occ-player__events">
+            {shownEvents.map((e) => (
+              <li key={e.id}>
+                <button type="button" className="occ-event" onClick={() => openEvent(e)}>
+                  <span className="kind-badge" style={{ ['--hint' as string]: WAR_KINDS[e.kind].color, width: 20, height: 20 }} aria-hidden="true">
+                    <Icon name={WAR_KINDS[e.kind].icon} size={11} />
+                  </span>
+                  <span className="occ-event__title">{titleOf(e)}</span>
+                  {e.deaths !== undefined && e.deaths > 0 && <span className="occ-event__dead">{war.dead}: {nf.format(e.deaths)}</span>}
+                </button>
+              </li>
+            ))}
+            {shownEvents.length < weekEvents.length && (
+              <li>
+                <button type="button" className="occ-event occ-event--more" onClick={() => setAllWeek(k)}>
+                  {war.more(weekEvents.length - shownEvents.length)}
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
       </div>
 
-      <AreaChart history={history} pos={pos} onSeek={(p) => seek(p)} label={t.chart} lang={lang} />
+      <AreaChart
+        history={history}
+        pos={pos}
+        onSeek={(p) => seek(p)}
+        label={t.chart}
+        lang={lang}
+        events={events ?? []}
+        onWeek={(i, list) => {
+          setPlaying(false);
+          seek(i, false);
+          // One event: its card at once; several: the week's list under the date to choose from.
+          if (list.length === 1) openEvent(list[0]);
+          else setAllWeek(i);
+        }}
+        titleOf={titleOf}
+      />
 
       <div className="occ-player__row">
         <button type="button" className="play-btn" aria-label={playing ? live.pause : live.play} onClick={() => onPlay(!playing)}>
           <Icon name={playing ? 'pause' : 'play'} />
         </button>
-        <button type="button" className="speed-btn" aria-label={`${t.speed}: ${speed}×`} onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 4 : 1)}>
-          {speed}×
-        </button>
+        <SpeedPicker value={speed} onChange={setSpeed} label={t.speed} />
         <JellySlider
           className="occ-player__slider"
           min={0}
@@ -171,8 +233,32 @@ export function OccupationPlayer({ history, onPos, onClose, className = '' }: Pr
   );
 }
 
+/** The weekly map an event follows (the first war week for those before it). */
+function eventFrame(history: OccHistory, e: WarEvent): number {
+  const firstWar = Math.max(0, history.frames.findIndex((f) => !f.pre));
+  return Math.max(firstWar, frameAt(history, e.date.slice(0, 10)));
+}
+
 /** The occupied area over time; click or drag to move through it. */
-function AreaChart({ history, pos, onSeek, label, lang }: { history: OccHistory; pos: number; onSeek: (p: number) => void; label: string; lang: 'uk' | 'en' }) {
+function AreaChart({
+  history,
+  pos,
+  onSeek,
+  label,
+  lang,
+  events,
+  onWeek,
+  titleOf,
+}: {
+  history: OccHistory;
+  pos: number;
+  onSeek: (p: number) => void;
+  label: string;
+  lang: 'uk' | 'en';
+  events: WarEvent[];
+  onWeek: (frame: number, events: WarEvent[]) => void;
+  titleOf: (e: WarEvent) => string;
+}) {
   const frames = history.frames;
   const W = 1000;
   const H = 64;
@@ -188,6 +274,14 @@ function AreaChart({ history, pos, onSeek, label, lang }: { history: OccHistory;
   const line = areas.map((a, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(a).toFixed(1)}`).join('');
   const fill = `${line}L${W},${H}L0,${H}Z`;
   const ref = useRef<SVGSVGElement>(null);
+  const weeks = useMemo(() => {
+    const byWeek = new Map<number, WarEvent[]>();
+    for (const e of events) {
+      const i = eventFrame(history, e);
+      byWeek.set(i, [...(byWeek.get(i) ?? []), e]);
+    }
+    return [...byWeek.entries()];
+  }, [events, history]);
   const seekAt = (e: ReactPointerEvent<SVGSVGElement>) => {
     const r = ref.current!.getBoundingClientRect();
     onSeek(((e.clientX - r.left) / r.width) * (frames.length - 1));
@@ -227,6 +321,23 @@ function AreaChart({ history, pos, onSeek, label, lang }: { history: OccHistory;
           <span key={ev.date} className={`occ-chart__label occ-chart__label--${n % 2}`} style={{ left: `${(x(i) / W) * 100}%` }} title={`${whenText({ from: ev.date }, lang)}: ${ev.label[lang]}`}>
             {ev.short[lang]}
           </span>
+        );
+      })}
+      {weeks.map(([i, list]) => {
+        // One tick a week (several events of one week would stack and hide each other), in the
+        // colour of its gravest kind.
+        const kind = (['mass', 'crime', 'strike'] as const).find((k) => list.some((e) => e.kind === k)) ?? 'strike';
+        const label = `${whenText({ from: frames[i].date }, lang)}: ${list.map(titleOf).join('; ')}`;
+        return (
+          <button
+            key={i}
+            type="button"
+            className={`occ-chart__tick occ-chart__tick--${kind}`}
+            style={{ left: `${(x(i) / W) * 100}%`, ['--hint' as string]: WAR_KINDS[kind].color }}
+            title={label}
+            aria-label={label}
+            onClick={() => onWeek(i, list)}
+          />
         );
       })}
     </div>

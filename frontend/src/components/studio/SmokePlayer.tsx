@@ -3,8 +3,9 @@
 // - SmokePlayer: a past fire (a fire story): what happened, why, what it led to, what to do.
 // - ForecastPlayer: fires burning now: what the satellites see, the fire weather of the next
 //   days, the air the CAMS model expects in the towns around, what to do.
+// - RefineryPlayer: a refinery burning after a strike: the days it burned and where its smoke went.
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { aqiFromPm25, type SmokeTown } from '../globe/smoke';
 import { dayChange, ffwiLevel, type AirOutlook, type FireWeatherDay, type Hotspot } from '../../data/hotspots';
 import { hints } from '../../data/hints';
@@ -14,7 +15,10 @@ import type { FireStory } from '../../data/ukraine';
 import { useClock } from '../../hooks/useClock';
 import { useI18n } from '../../i18n/I18n';
 import { useSmokeText } from '../../i18n/smoke';
+import { useStudio } from '../../i18n/useStudio';
+import { whenText } from '../../data/hints';
 import { ClockRow } from './ClockRow';
+import { EventFull, FullButton } from './EventFull';
 import { Icon } from './Icon';
 
 type Status = 'loading' | 'ready' | 'error';
@@ -52,6 +56,7 @@ function PlayerFrame(p: {
   const clock = useClock(p.hours, RATE, p.onTime, { autoplay: p.autoplay, loop: p.loop });
   const fmt = useFormat(p.t0);
   const majors = Array.from({ length: Math.floor(p.hours / 24) + 1 }, (_, d) => d * 24);
+  const [full, setFull] = useState(false);
   return (
     <section className="smoke-player" aria-label={`${p.kicker}: ${p.title}`}>
       <header className="smoke-player__head">
@@ -59,10 +64,21 @@ function PlayerFrame(p: {
           <p className="smoke-player__kicker">{p.kicker}</p>
           <h2 className="smoke-player__title">{p.title}</h2>
         </div>
+        <FullButton onClick={() => setFull(true)} />
         <button type="button" className="icon-btn icon-btn--bare" aria-label={t.close} onClick={p.onClose}>
           <Icon name="close" size={18} />
         </button>
       </header>
+      {full && (
+        <EventFull kicker={p.kicker} title={p.title} onBack={() => setFull(false)}>
+          <div className="smoke-story">{p.children}</div>
+          {p.notes.map((n) => (
+            <p key={n} className="legend__src">
+              {n}
+            </p>
+          ))}
+        </EventFull>
+      )}
       {p.status === 'loading' && (
         <p className="note" role="status">
           {t.loading}
@@ -229,6 +245,53 @@ export function ForecastPlayer({ hotspot, title, start, hours, status, weather, 
       />
       <Section title={h.what} items={[t.fireCard.whatText]} />
       <Todo kind="wild" />
+    </PlayerFrame>
+  );
+}
+
+// ---------- a refinery after a strike ----------
+
+type RefineryProps = {
+  plant: string;
+  strike: string;
+  days: { date: string; mw: number }[];
+  start: string;
+  hours: number;
+  status: Status;
+  towns: SmokeTown[];
+  onTime: (hours: number) => void;
+  onClose: () => void;
+};
+
+export function RefineryPlayer({ plant, strike, days, start, hours, status, towns, onTime, onClose }: RefineryProps) {
+  const { lang } = useI18n();
+  const t = useSmokeText();
+  const r = useStudio().refinery;
+  const t0 = Date.parse(isoHour(start));
+  const fmt = useFormat(t0);
+  const nf = new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: 0 });
+  const worst = status === 'ready' ? worstTown(towns, start) : null;
+  return (
+    <PlayerFrame
+      kicker={r.smokeKicker}
+      title={plant}
+      status={status}
+      hours={hours}
+      t0={t0}
+      onTime={onTime}
+      onClose={onClose}
+      autoplay={status === 'ready'}
+      loop
+      smokeNote={r.smokeNote}
+      notes={[r.smokeMethod, t.sources]}
+    >
+      <Section
+        title={t.sections.what}
+        open
+        items={[r.smokeWhat(whenText({ from: strike }, lang), days.length), ...days.map((d) => `${whenText({ from: d.date }, lang)}: ${r.smokeDay(nf.format(d.mw))}`)]}
+      />
+      <Section title={t.sections.effects} open items={[r.smokeEffects, ...(worst ? [t.worst(worst.name, aqiFromPm25(worst.pm25), `${fmt.long(worst.time)} UTC`)] : [])]} />
+      <Todo kind="war" />
     </PlayerFrame>
   );
 }

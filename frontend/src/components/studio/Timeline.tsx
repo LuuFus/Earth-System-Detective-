@@ -3,6 +3,7 @@ import { useLiveText } from '../../i18n/live';
 import { useStudio } from '../../i18n/useStudio';
 import { JellySlider } from '../ui/JellySlider';
 import { Icon } from './Icon';
+import { SpeedPicker, type Speed } from './SpeedPicker';
 
 /** Round years for the marks under a year slider: every 10, 20, 25 or 50 years. */
 function yearMarks([a, b]: [number, number]): { majors: number[]; minor: number } {
@@ -23,7 +24,7 @@ type Props = {
   to: number;
   periodRange: [number, number];
   playing: boolean;
-  speed: 1 | 2 | 4;
+  speed: Speed;
   canPlay: boolean;
   /** Before/after shutter: the left year, or null when off. */
   compare: number | null;
@@ -34,7 +35,7 @@ type Props = {
   onMonth: (month: number) => void;
   onPeriod: (from: number, to: number) => void;
   onPlay: (on: boolean) => void;
-  onSpeed: (speed: 1 | 2 | 4) => void;
+  onSpeed: (speed: Speed) => void;
   /** Playback runs from this year to the last one. */
   playFrom: number;
   onPlayFrom: (year: number) => void;
@@ -71,7 +72,6 @@ export function Timeline(p: Props) {
   }, [collapsed]);
   const [min, max] = p.periodRange;
   const span = Math.max(1, max - min);
-  const nextSpeed = (p.speed === 1 ? 2 : p.speed === 2 ? 4 : 1) as 1 | 2 | 4;
   const marks = yearMarks(p.yearRange);
 
   const years: number[] = [];
@@ -100,9 +100,7 @@ export function Timeline(p: Props) {
           <button type="button" className="play-btn" aria-label={p.playing ? t.pause : t.play} onClick={() => p.onPlay(!p.playing)}>
             <Icon name={p.playing ? 'pause' : 'play'} />
           </button>
-          <button type="button" className="speed-btn" aria-label={`${t.speed}: ${p.speed}×`} onClick={() => p.onSpeed(nextSpeed)}>
-            {p.speed}×
-          </button>
+          <SpeedPicker value={p.speed} onChange={p.onSpeed} label={t.speed} />
           <label className="timeline__label" htmlFor={fromId}>
             {lt.from}
           </label>

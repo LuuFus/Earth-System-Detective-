@@ -1,6 +1,6 @@
 // Background radiation at fixed stations around the world. Ukraine: the gamma dose rate that
 // SaveEcoBot gathers for its radiation map (hundreds of stations, read here every five minutes).
-// Elsewhere: the hourly file from data-pipeline/build_live.py, with official networks (Germany's
+// Elsewhere: the hourly file from backend/live/build_live.py, with official networks (Germany's
 // BfS, Finland's STUK) and volunteers' counters (Safecast, Sensor.Community). Each station is a
 // point with its own reading, unlike a map of measured roads.
 

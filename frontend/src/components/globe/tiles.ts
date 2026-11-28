@@ -630,6 +630,10 @@ export class TiledLayer {
     const height = rows * TILE;
     const { canvas, ctx } = this.patch;
     const mask = this.mask;
+    // The close-up there is now, kept to lie stretched under the new one: while the sharper tiles
+    // arrive the view only gets sharper, instead of breaking into holes down to the blurry global
+    // map. Pictures only: points and lines would smear.
+    const under = source.progressive && !source.area ? this.snapshotPatch(source.id) : null;
     // The GPU keeps showing the old patch (texture and bounds untouched) until the new one is
     // complete, so the view never shows a mix of sharp and stretched tiles.
     if (canvas.width !== width || canvas.height !== height) {
@@ -652,6 +656,21 @@ export class TiledLayer {
     const latN = 90 - range.r0 * s;
     const latS = 90 - (range.r1 + 1) * s;
     this.nextBounds = [(lonW + 180) / 360, (latS + 90) / 180, (lonE + 180) / 360, (latN + 90) / 180];
+    if (under) {
+      const [u0, v0, u1, v1] = under.bounds;
+      const [oW, oS, oE, oN] = [u0 * 360 - 180, v0 * 180 - 90, u1 * 360 - 180, v1 * 180 - 90];
+      const kx = width / (lonE - lonW);
+      const ky = height / (latN - latS);
+      ctx.drawImage(under.canvas, (oW - lonW) * kx, (latN - oN) * ky, (oE - oW) * kx, (oN - oS) * ky);
+      // Cells the old close-up covers whole are already there.
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const w = lonW + c * s;
+          const n = latN - r * s;
+          if (w >= oW && w + s <= oE && n <= oN && n - s >= oS) mask.ctx.fillRect(c, r, 1, 1);
+        }
+      }
+    }
     this.patchCommitted = false;
     window.clearTimeout(this.patchTimer);
     this.patchTimer = window.setTimeout(() => this.commitPatch(gen, source.id), PATCH_WAIT);
@@ -743,6 +762,22 @@ export class TiledLayer {
           .finally(settle),
       );
     }
+  }
+
+  /**
+   * A copy of the close-up canvas with the bounds of what it holds (the one on screen, or the one
+   * still loading, which itself started from the one before), or null when there is none.
+   */
+  private snapshotPatch(sourceId: string): { canvas: HTMLCanvasElement; bounds: [number, number, number, number] } | null {
+    if (this.patchShown !== sourceId) return null;
+    const b = this.patchCommitted ? ([this.bounds.x, this.bounds.y, this.bounds.z, this.bounds.w] as [number, number, number, number]) : this.nextBounds;
+    if (!b || b[2] <= b[0] || b[3] <= b[1]) return null;
+    const src = this.patch.canvas;
+    const copy = document.createElement('canvas');
+    copy.width = src.width;
+    copy.height = src.height;
+    copy.getContext('2d')!.drawImage(src, 0, 0);
+    return { canvas: copy, bounds: b };
   }
 
   /** The new patch goes on screen: complete, or after PATCH_WAIT with what has arrived. */

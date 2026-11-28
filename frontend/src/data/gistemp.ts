@@ -1,4 +1,4 @@
-// NASA GISTEMP v4 annual temperature anomalies, built by data-pipeline/build_gistemp.py.
+// NASA GISTEMP v4 annual temperature anomalies, built by backend/climate/build_gistemp.py.
 // Layout: int8 [year][lat][lon], 0.1 degC steps, rows south to north, columns west to east.
 
 export type GistempMeta = {

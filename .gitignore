@@ -2,8 +2,8 @@
 node_modules/
 dist/
 
-# Raw data downloads (rebuilt by data-pipeline scripts)
-data-pipeline/cache/
+# Raw data downloads (rebuilt by backend scripts)
+backend/cache/
 
 # Local tooling
 .claude/
@@ -13,5 +13,5 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Live data, rebuilt every hour by the deploy workflow (python data-pipeline/build_live.py)
+# Live data, rebuilt every hour by the deploy workflow (python backend/live/build_live.py)
 frontend/public/data/live/

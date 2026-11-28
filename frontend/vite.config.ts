@@ -11,7 +11,7 @@ import { defineConfig, type Plugin } from 'vite'
  */
 function liveData(): Plugin {
   const root = resolve(__dirname, '..')
-  const script = resolve(root, 'data-pipeline', 'build_live.py')
+  const script = resolve(root, 'backend', 'live', 'build_live.py')
   const manifest = resolve(__dirname, 'public', 'data', 'live', 'manifest.json')
   let running = false
   const age = (part: 'weather' | 'fires'): number => {

@@ -1,7 +1,7 @@
 // Live layers for Ukraine:
 // - air quality from SaveEcoBot's open API (stations of the SaveDnipro network and partners);
 // - the front line from DeepState (deepstatemap.live), with every published version since 2022;
-// - fire stories built by data-pipeline/build_fire_stories.py from NASA FIRMS archives.
+// - fire stories built by backend/fires/build_fire_stories.py from NASA FIRMS archives.
 
 import type { Box } from '../components/globe/tiles';
 
@@ -79,7 +79,7 @@ export function loadAqi(): Promise<AqiStation[]> {
   return promise;
 }
 
-// US EPA AQI breakpoints (2024), the same as data-pipeline/build_live.py uses for Sensor.Community.
+// US EPA AQI breakpoints (2024), the same as backend/live/build_live.py uses for Sensor.Community.
 const PM25_BP: [number, number, number, number][] = [[0, 9, 0, 50], [9.1, 35.4, 51, 100], [35.5, 55.4, 101, 150], [55.5, 125.4, 151, 200], [125.5, 225.4, 201, 300], [225.5, 325.4, 301, 500]];
 const PM10_BP: [number, number, number, number][] = [[0, 54, 0, 50], [55, 154, 51, 100], [155, 254, 101, 150], [255, 354, 151, 200], [355, 424, 201, 300], [425, 604, 301, 500]];
 function fromTable(c: number, table: [number, number, number, number][]): number {

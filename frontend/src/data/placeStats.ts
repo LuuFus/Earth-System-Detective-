@@ -1,6 +1,8 @@
 // Numbers that describe a place, for comparing two cities (or any two points) side by side.
 // Every number comes from a named open source and is fetched when asked for:
-// - population and built-up area: Natural Earth (cities only);
+// - population: the GHS Urban Centre Database (European Commission JRC) for the city the place lies
+//   in, with its change since 2015 and why it moved (World Bank births, deaths, migration); Natural
+//   Earth for cities GHSL does not hold; built-up area: Natural Earth (cities only);
 // - population density, vegetation (NDVI) and summer surface heat: NASA GIBS maps read back
 //   into numbers with each map's official colour scale, averaged over the circle;
 // - factories and industrial land: OpenStreetMap through the Overpass API (what volunteers mapped);
@@ -12,6 +14,7 @@ import { nearestStation, loadFiresNear } from './city';
 import { DISPLAY, loadColorMap, lookup, type ColorMap, type MapEntry } from './colormaps';
 import type { LiveManifest } from './live';
 import { loadRadiation } from './radiation';
+import { centreAt, countryNear, loadCountryChange, loadGhsl, peopleIn, whyText } from './population';
 import { distanceKm } from './nearby';
 import { variableById, type Text, type VariableId } from './variables';
 
@@ -41,8 +44,26 @@ export const METRICS: MetricDef[] = [
   { id: 'elev', group: 'climate', better: 'none', digits: 0 },
 ];
 
-/** A result: the number, and a few words on where it came from (station distance, year). */
-export type Measure = { value: number; note?: Text; km?: number } | null;
+/**
+ * A result: the number, and a few words on where and when it came from (station distance, year).
+ * With no number (NaN) the note says why: `failed` when the source did not answer (worth a retry),
+ * otherwise there is simply nothing to measure there.
+ */
+export type Measure = { value: number; note?: Text; km?: number; failed?: boolean; why?: Text } | null;
+
+const none = (uk: string, en: string): Measure => ({ value: NaN, note: { uk, en } });
+const failed = (uk: string, en = uk, many = false): Measure => ({
+  value: NaN,
+  note: { uk: `${uk} зараз не ${many ? 'відповідають' : 'відповідає'}`, en: `${en} ${many ? 'are' : 'is'} not answering right now` },
+  failed: true,
+});
+const CITY_ONLY = none('лише для міст: введіть назву міста в поле вище', 'cities only: type a city name above');
+
+/** "2 год тому" for a station's reading. */
+function age(iso: string): Text {
+  const h = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 3600_000));
+  return h < 1 ? { uk: 'щойно', en: 'just now' } : { uk: `${h} год тому`, en: `${h} h ago` };
+}
 
 // ---------- reading GIBS maps back into numbers ----------
 
@@ -209,28 +230,60 @@ export async function elevation(lat: number, lon: number): Promise<number | null
   }
 }
 
+// ---------- people ----------
+
+/** The people of the city a place lies in (GHSL, 2025), how that changed since 2015, and why. */
+async function population(p: PlaceInput): Promise<Measure> {
+  const [ghsl, change] = await Promise.all([loadGhsl().catch(() => null), loadCountryChange().catch(() => null)]);
+  const c = ghsl ? centreAt(ghsl, p.lat, p.lon) : null;
+  const now = c ? peopleIn(c, 2025) : null;
+  if (c && now) {
+    const then = peopleIn(c, 2015);
+    const pct = then ? (100 * (now - then)) / then : null;
+    const k = (v: number, lang: 'uk' | 'en') => new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: 0 }).format(v * 1000);
+    const sign = (v: number, lang: 'uk' | 'en') => `${new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: Math.abs(v) < 10 ? 1 : 0, signDisplay: 'exceptZero' }).format(v)}%`;
+    const trend = (lang: 'uk' | 'en') => (then && pct !== null ? (lang === 'uk' ? `; 2015: ${k(then, lang)} (${sign(pct, lang)} за 10 років)` : `; 2015: ${k(then, lang)} (${sign(pct, lang)} in 10 years)`) : '');
+    const why = (lang: 'uk' | 'en') => whyText(change?.countries[c.iso3], c.iso3, pct, lang);
+    return {
+      value: now * 1000,
+      note: { uk: `«${c.name}», 2025, GHSL (Єврокомісія)${trend('uk')}`, en: `"${c.name}", 2025, GHSL (European Commission)${trend('en')}` },
+      ...(why('uk') ? { why: { uk: why('uk')!, en: why('en')! } } : {}),
+    };
+  }
+  if (p.city && p.city.pop > 0) {
+    const iso = ghsl ? countryNear(ghsl, p.lat, p.lon) : null;
+    const why = (lang: 'uk' | 'en') => (iso ? whyText(change?.countries[iso], iso, null, lang) : null);
+    return {
+      value: p.city.pop,
+      note: { uk: 'оцінка Natural Earth (рік у джерелі не вказано; у GHSL цього міста немає)', en: 'Natural Earth estimate (the source gives no year; GHSL does not hold this city)' },
+      ...(why('uk') ? { why: { uk: why('uk')!, en: why('en')! } } : {}),
+    };
+  }
+  return CITY_ONLY;
+}
+
 // ---------- one metric ----------
 
 /** One number for a place, or null where the source has none. */
 export async function measure(id: MetricId, p: PlaceInput, manifest: LiveManifest | null): Promise<Measure> {
   switch (id) {
     case 'pop':
-      return p.city && p.city.pop > 0 ? { value: p.city.pop } : null;
+      return population(p);
     case 'area':
-      return p.city && p.city.areaKm2 > 0 ? { value: p.city.areaKm2 } : null;
+      return p.city && p.city.areaKm2 > 0 ? { value: p.city.areaKm2, note: { uk: 'Natural Earth', en: 'Natural Earth' } } : CITY_ONLY;
     case 'density': {
       // A city: its people over its built-up area. The NASA map stops at "1000 and more".
       if (p.city && p.city.pop > 0 && p.city.areaKm2 > 0) return { value: p.city.pop / p.city.areaKm2, note: { uk: 'на 1 км² забудови', en: 'per km² built up' } };
       const v = mean(await sampleLayer('population', 'default', p.lat, p.lon, Math.min(p.radiusKm, 25)));
-      return Number.isFinite(v) ? { value: v, note: { uk: 'середнє в колі, 2020 (понад 1000 не розрізняється)', en: 'mean over the circle, 2020 (no detail above 1000)' } } : null;
+      return Number.isFinite(v) ? { value: v, note: { uk: 'середнє в колі, 2020, NASA SEDAC (понад 1000 не розрізняється)', en: 'mean over the circle, 2020, NASA SEDAC (no detail above 1000)' } } : none('немає даних NASA SEDAC тут (море?)', 'no NASA SEDAC data here (sea?)');
     }
     case 'green':
     case 'ndvi': {
       const img = variableById.ndvi.imagery!;
       const date = lastJuly(img.last);
       const v = await sampleLayer('ndvi', date, p.lat, p.lon, p.radiusKm);
-      if (!v.length) return null;
-      const note = { uk: `липень ${date.slice(0, 4)}`, en: `July ${date.slice(0, 4)}` };
+      if (!v.length) return none(`немає знімка NASA MODIS за липень ${date.slice(0, 4)} тут`, `no NASA MODIS image for July ${date.slice(0, 4)} here`);
+      const note = { uk: `липень ${date.slice(0, 4)}, NASA MODIS`, en: `July ${date.slice(0, 4)}, NASA MODIS` };
       // Green: the share of the circle where plants are dense (NDVI 0.5 and more).
       return id === 'green' ? { value: (100 * v.filter((x) => x >= 0.5).length) / v.length, note } : { value: mean(v), note };
     }
@@ -238,42 +291,50 @@ export async function measure(id: MetricId, p: PlaceInput, manifest: LiveManifes
       const img = variableById.lst.imagery!;
       const date = lastJuly(img.last);
       const v = mean(await sampleLayer('lst', date, p.lat, p.lon, p.radiusKm));
-      return Number.isFinite(v) ? { value: v, note: { uk: `удень, липень ${date.slice(0, 4)}`, en: `daytime, July ${date.slice(0, 4)}` } } : null;
+      return Number.isFinite(v)
+        ? { value: v, note: { uk: `удень, липень ${date.slice(0, 4)}, NASA MODIS`, en: `daytime, July ${date.slice(0, 4)}, NASA MODIS` } }
+        : none(`немає знімка NASA MODIS за липень ${date.slice(0, 4)} тут`, `no NASA MODIS image for July ${date.slice(0, 4)} here`);
     }
     case 'industry':
     case 'works': {
       const o = await osmIndustry(p.lat, p.lon, p.radiusKm);
       const v = o?.[id];
       // No answer from every server: say so, it is not "nothing there".
-      if (!o) return { value: NaN, note: { uk: 'OpenStreetMap зараз перевантажений — спробуйте пізніше', en: 'OpenStreetMap is busy right now — try again later' } };
-      return v !== undefined && Number.isFinite(v) ? { value: v } : null;
+      if (!o) return failed('OpenStreetMap');
+      return v !== undefined && Number.isFinite(v) ? { value: v, note: { uk: 'OpenStreetMap, зараз', en: 'OpenStreetMap, now' } } : failed('OpenStreetMap');
     }
     case 'fires': {
-      if (!manifest?.fires) return null;
+      if (!manifest?.fires) return failed('NASA FIRMS');
       const f = await loadFiresNear(manifest, p.lat, p.lon, 30).catch(() => null);
-      return f ? { value: f.count, note: { uk: 'за 48 год у 30 км', en: '48 h within 30 km' } } : null;
+      return f ? { value: f.count, note: { uk: 'за 48 год у 30 км, NASA FIRMS', en: '48 h within 30 km, NASA FIRMS' } } : failed('NASA FIRMS');
     }
     case 'aqi': {
-      const m = await nearestStation(p.lat, p.lon, manifest, 25).catch(() => null);
-      return m ? { value: m.station.aqi, km: m.km, note: { uk: `станція за ${Math.round(m.km)} км`, en: `station ${Math.round(m.km)} km away` } } : null;
+      const m = await nearestStation(p.lat, p.lon, manifest, 25).catch(() => undefined);
+      if (m === undefined) return failed('мережі станцій', 'the station networks', true);
+      if (!m) return none('немає станції ближче 25 км', 'no station within 25 km');
+      const a = age(m.station.time);
+      return { value: m.station.aqi, km: m.km, note: { uk: `станція за ${Math.round(m.km)} км, ${a.uk}`, en: `station ${Math.round(m.km)} km away, ${a.en}` } };
     }
     case 'rad': {
-      const list = await loadRadiation().catch(() => []);
-      let best: { usv: number; km: number } | null = null;
+      const list = await loadRadiation().catch(() => null);
+      if (!list) return failed('мережі станцій', 'the station networks', true);
+      let best: { usv: number; km: number; time: string } | null = null;
       for (const s of list) {
         const km = distanceKm(p.lat, p.lon, s.lat, s.lon);
-        if (km <= 30 && (!best || km < best.km)) best = { usv: s.usv, km };
+        if (km <= 30 && (!best || km < best.km)) best = { usv: s.usv, km, time: s.time };
       }
-      return best ? { value: best.usv, km: best.km, note: { uk: `станція за ${Math.round(best.km)} км`, en: `station ${Math.round(best.km)} km away` } } : null;
+      if (!best) return none('немає станції ближче 30 км', 'no station within 30 km');
+      const a = age(best.time);
+      return { value: best.usv, km: best.km, note: { uk: `станція за ${Math.round(best.km)} км, ${a.uk}`, en: `station ${Math.round(best.km)} km away, ${a.en}` } };
     }
     case 'temp':
     case 'rain': {
       const c = await powerClimate(p.lat, p.lon);
-      return c ? { value: c[id], note: { uk: 'середнє 2001–2020', en: 'mean 2001–2020' } } : null;
+      return c ? { value: c[id], note: { uk: 'середнє 2001–2020, NASA POWER', en: 'mean 2001–2020, NASA POWER' } } : failed('NASA POWER');
     }
     case 'elev': {
       const v = await elevation(p.lat, p.lon);
-      return v === null ? null : { value: v };
+      return v === null ? failed('Open-Meteo') : { value: v, note: { uk: 'Copernicus DEM (Open-Meteo)', en: 'Copernicus DEM (Open-Meteo)' } };
     }
   }
 }

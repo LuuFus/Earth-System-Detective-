@@ -12,7 +12,7 @@
     "screenshots": "playwright test --project=screenshots",
     "lint": "oxlint",
     "preview": "vite preview",
-    "live": "python ../data-pipeline/build_live.py"
+    "live": "python ../backend/live/build_live.py"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

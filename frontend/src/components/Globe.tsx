@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -6,7 +6,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { countries } from '../data/countries';
-import { loadCountries, type GeoBorders, type GeoLabels } from '../data/geo';
+import { loadCountries, type GeoBorders, type GeoDistricts, type GeoLabels } from '../data/geo';
 import { RAMP } from '../data/gistemp';
 import { useReducedMotion } from '../hooks/useMedia';
 import type { Lang } from '../i18n/strings';
@@ -139,6 +139,10 @@ type Props = {
   geo?: GeoLabels | null;
   /** Border and coast lines (Natural Earth, Ukraine's point of view), shown with the borders. */
   borderLines?: GeoBorders | null;
+  /** What to try when the 3D view cannot draw (shown under the reason). */
+  fallbackHelp?: ReactNode;
+  /** Lines between regions and raions, shown with the borders when the view comes close. */
+  districts?: GeoDistricts | null;
   labelLayers?: GlobeLabelLayers;
   outlines?: GlobeOutline[];
   light?: GlobeLight;
@@ -402,6 +406,7 @@ type Api = GlobeApi & {
   setHints: (hints: GlobeHint[]) => void;
   setGeo: (geo: GeoLabels | null, layers: GlobeLabelLayers) => void;
   setBorderLines: (lines: GeoBorders | null) => void;
+  setDistricts: (d: GeoDistricts | null) => void;
   setOutlines: (outlines: GlobeOutline[]) => void;
   setLang: (lang: Lang) => void;
   setReducedMotion: (on: boolean) => void;
@@ -430,15 +435,52 @@ type Callbacks = {
   onView: (view: GlobeView) => void;
   onLoading: (loading: boolean) => void;
   onHint: (id: string) => void;
+  /** The 3D view cannot draw: why, in the browser's own words. */
+  onFailure: (reason: string) => void;
 };
+
+/**
+ * Whether this browser gives WebGL 2 (three.js needs it), and if not the browser's reason. Firefox
+ * turns it off for graphics drivers on its blocklist, and some privacy settings or add-ons block it.
+ */
+function webgl2Problem(): string | null {
+  const probe = document.createElement('canvas');
+  let why = '';
+  probe.addEventListener('webglcontextcreationerror', (e) => (why = (e as WebGLContextEvent).statusMessage || why), { once: true });
+  const gl = probe.getContext('webgl2');
+  if (gl) {
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return null;
+  }
+  return `WebGL 2: ${why || 'not available'}`;
+}
 
 function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, cb: Callbacks): Api | null {
   let renderer: THREE.WebGLRenderer;
-  try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  } catch {
+  const problem = webgl2Problem();
+  if (problem) {
+    cb.onFailure(problem);
     return null;
   }
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  } catch (e) {
+    cb.onFailure(e instanceof Error ? e.message : String(e));
+    return null;
+  }
+  // A shader the graphics driver will not compile leaves the Earth black with no word: say so.
+  let failedOnce = false;
+  const fail = (reason: string) => {
+    if (failedOnce) return;
+    failedOnce = true;
+    console.error('Globe:', reason);
+    cb.onFailure(reason);
+  };
+  renderer.debug.onShaderError = (gl, _program, vs, fs) => {
+    const log = [gl.getShaderInfoLog(fs), gl.getShaderInfoLog(vs)].filter(Boolean).join(' ').trim();
+    fail(`shader: ${log.split('\n')[0].slice(0, 200) || 'compile error'}`);
+  };
+  renderer.domElement.addEventListener('webglcontextlost', () => fail('WebGL context lost'));
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor(readToken('--color-void', '#03060f'));
   renderer.domElement.className = 'globe__canvas';
@@ -892,6 +934,9 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
   let rivers: LineSegments2 | null = null;
   let outlineObjects: LineSegments2[] = [];
   let borderObjects: { line: LineSegments2; coast: boolean }[] = [];
+  // Regions from a closer view, raions closer still: thin, faint and with no halo, never mistaken
+  // for a border (dashes on the sphere break up into loose strokes, so these are solid).
+  let districtObjects: { line: LineSegments2; until: number }[] = [];
 
   // Region markers
   let markerObjects: { obj: CSS2DObject; normal: THREE.Vector3 }[] = [];
@@ -1158,6 +1203,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     }
     if (rivers) rivers.visible = shown && layers.rivers;
     for (const b of borderObjects) b.line.visible = shown && (!b.coast || distance > COAST_UNTIL);
+    for (const d of districtObjects) d.line.visible = shown && distance <= d.until;
   };
 
   // Fly-to
@@ -1222,6 +1268,9 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
   cityLayer.lang = opts.lang;
   host.insertBefore(cityLayer.canvas, stationLayer.canvas);
   let stationsDirty = false;
+  /** When the camera last moved, and whether the markers were placed afresh since it stopped. */
+  let movedAt = 0;
+  let markersSettled = true;
 
   const lastCamera = new THREE.Matrix4();
   /** True once per frame in which the camera moved. */
@@ -1308,15 +1357,24 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     if (moved) flow.clear();
     if (flow.active) flowFrame();
     if (smoke?.active) smokeFrame(now);
-    if ((stationLayer.active || radLayer.active || cityLayer.active) && (moved || stationsDirty)) {
+    if (moved) {
+      movedAt = now;
+      markersSettled = false;
+    }
+    // While the camera moves the markers keep their places on the ground; 250 ms after it stops
+    // they are placed afresh (which ones show, which step aside) for the new view.
+    const settle = !markersSettled && !moved && now - movedAt > 250;
+    if ((stationLayer.active || radLayer.active || cityLayer.active) && (moved || stationsDirty || settle)) {
+      const keep = moved && !stationsDirty;
       stationsDirty = false;
+      if (settle) markersSettled = true;
       flowDir.copy(camera.position).normalize();
       if (cityLayer.active) {
         flowPpd = pixelsPerDegreeHere();
-        cityLayer.draw(flowView);
+        cityLayer.draw(flowView, keep);
       }
-      if (stationLayer.active) stationLayer.draw(flowView);
-      if (radLayer.active) radLayer.draw(flowView);
+      if (stationLayer.active) stationLayer.draw(flowView, keep);
+      if (radLayer.active) radLayer.draw(flowView, keep);
     }
     if (!needsRender) return;
     needsRender = false;
@@ -1327,7 +1385,11 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     const distance = camera.position.length();
     firePoints.update(distance, renderer.getPixelRatio());
     updateLabels();
-    renderer.render(scene, camera);
+    try {
+      renderer.render(scene, camera);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    }
     labelRenderer.render(scene, camera);
   });
 
@@ -1690,6 +1752,34 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       }
       requestRender();
     },
+    setDistricts(d) {
+      for (const o of districtObjects) {
+        scene.remove(o.line);
+        o.line.geometry.dispose();
+        const m = o.line.material as LineMaterial;
+        m.dispose();
+        lineMaterials.splice(lineMaterials.indexOf(m), 1);
+      }
+      districtObjects = [];
+      if (d) {
+        const color = new THREE.Color(readToken('--color-district', '#c9d6ea'));
+        const add = (lines: number[][], until: number, width: number, opacity: number, order: number) => {
+          const geometry = new LineSegmentsGeometry();
+          geometry.setPositions(segmentsFrom(lines, false, LINE_RADIUS + 0.00005, 0.25));
+          const line = new LineSegments2(geometry, makeLineMaterial(color, width, opacity));
+          line.renderOrder = order;
+          line.frustumCulled = false;
+          line.visible = false;
+          scene.add(line);
+          districtObjects.push({ line, until });
+        };
+        add(d.admin1, 1.9, 1.1, 0.5, 3.8);
+        add(d.raions, 1.32, 0.7, 0.24, 3.7);
+        resize();
+      }
+      requestRender();
+      scheduleView();
+    },
     setOutlines(outlines) {
       for (const o of outlineObjects) {
         scene.remove(o);
@@ -1777,7 +1867,8 @@ export function Globe(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const reduced = useReducedMotion();
-  const [failed, setFailed] = useState(false);
+  // Why the 3D view cannot draw (null while it can).
+  const [failed, setFailed] = useState<string | null>(null);
   const latest = useRef(props);
   latest.current = props;
   const reducedRef = useRef(reduced);
@@ -1801,9 +1892,9 @@ export function Globe(props: Props) {
         onRadHover: (i, x, y) => latest.current.onRadHover?.(i, x, y),
         onRadPick: (i) => latest.current.onRadPick?.(i),
         onCity: (id) => latest.current.onCity?.(id),
+        onFailure: (reason) => setFailed(reason),
       },
     );
-    if (!created) setFailed(true);
     api.current = created;
     if (apiRef) apiRef.current = created;
     return () => {
@@ -1829,7 +1920,9 @@ export function Globe(props: Props) {
   useEffect(() => api.current?.setGeo(geo, labelLayers ?? { capitals: true, seas: true, rivers: true }), [geo, labelLayers]);
   useEffect(() => api.current?.setOutlines(props.outlines ?? []), [props.outlines]);
   const borderLines = props.borderLines ?? null;
+  const districts = props.districts ?? null;
   useEffect(() => api.current?.setBorderLines(borderLines), [borderLines]);
+  useEffect(() => api.current?.setDistricts(districts ?? null), [districts]);
   useEffect(() => api.current?.setVector(vector), [vector]);
   const front = props.front ?? null;
   useEffect(() => api.current?.setFront(front), [front]);
@@ -1864,7 +1957,17 @@ export function Globe(props: Props) {
   return (
     <>
       <div ref={hostRef} className="globe" role="img" aria-label={label}>
-        {failed && <p className="globe__fallback">{fallback}</p>}
+        {failed && (
+          <div className="globe__fallback" role="alert">
+            <div>
+              <p>{fallback}</p>
+              <p className="globe__fallback-why">
+                <code>{failed}</code>
+              </p>
+              {props.fallbackHelp && <p className="globe__fallback-help">{props.fallbackHelp}</p>}
+            </div>
+          </div>
+        )}
       </div>
       {compare && <SplitHandle split={split} onSplit={setSplit} compare={compare} />}
     </>

@@ -995,11 +995,32 @@ input:disabled + .switch__track {
 .globe__fallback {
   position: absolute;
   inset: 0;
+  z-index: 1;
   display: grid;
   place-items: center;
   padding: var(--gutter);
   color: var(--text-2);
   text-align: center;
+}
+
+.globe__fallback > div {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 560px;
+  padding: var(--space-5);
+  border-radius: var(--r-sheet);
+  background: var(--surface-1);
+}
+
+.globe__fallback-why code {
+  color: #ffb4a8;
+  font-size: var(--fs-xs);
+  word-break: break-word;
+}
+
+.globe__fallback-help {
+  font-size: var(--fs-sm);
+  line-height: 1.5;
 }
 
 .studio {
@@ -1893,6 +1914,76 @@ input:disabled + .switch__track {
 
 .speed-btn:hover {
   background: var(--fill-3);
+}
+
+/* The speed choices slide out above the button: on pointing, on keyboard focus, or on a tap. */
+.speed {
+  position: relative;
+  flex: none;
+}
+
+.speed__menu {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  z-index: var(--z-float);
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-1);
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 6px);
+  transition:
+    opacity 0.15s ease,
+    transform 0.2s var(--ease-out),
+    visibility 0s linear 0.2s;
+}
+
+/* A bridge over the gap, so the pointer can travel from the button to the choices. */
+.speed__menu::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 6px;
+}
+
+.speed:hover .speed__menu,
+.speed:focus-within .speed__menu,
+.speed[data-open] .speed__menu {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition:
+    opacity 0.15s ease,
+    transform 0.2s var(--ease-out),
+    visibility 0s;
+}
+
+.speed__opt {
+  min-width: 52px;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-1);
+  font: 600 var(--fs-sm) / 1 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.speed__opt:hover {
+  background: var(--fill-2);
+}
+
+.speed__opt[aria-pressed='true'] {
+  background: var(--inverse);
+  color: var(--on-inverse);
 }
 
 .timeline__group {
@@ -3870,6 +3961,643 @@ input:disabled + .switch__track {
   font: 600 var(--fs-xs) / 1.2 var(--font-body);
 }
 
+/* ---------- an event on the whole screen ---------- */
+
+.event-full {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+  background: var(--surface-1);
+  color: var(--text-1);
+  animation: event-full-in 0.25s var(--ease-out);
+}
+
+@keyframes event-full-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.event-full__bar {
+  display: flex;
+  align-items: center;
+  padding: var(--space-3) var(--gutter);
+  border-bottom: 1px solid var(--fill-1);
+}
+
+.event-full__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.event-full__page {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-6) max(var(--gutter), calc((100% - 760px) / 2)) 64px;
+  overflow-y: auto;
+}
+
+.event-full__kicker,
+.refinery__kicker {
+  margin: 0;
+  color: var(--text-3);
+  font: 600 var(--fs-xs) / 1.2 var(--font-body);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.event-full__title {
+  margin: 0;
+  font: 400 clamp(28px, 4vw, 44px) / 1.1 var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+.event-full__page p,
+.event-full__page li,
+.event-full__page dd {
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.event-full__page .hint-card__photo img {
+  height: auto;
+  max-height: 60svh;
+  border-radius: var(--r-row);
+}
+
+.event-full__page .hint-card__meta div {
+  grid-template-columns: 120px 1fr;
+}
+
+/* ---------- a refinery hit by strikes ---------- */
+
+.refinery-card .hint-card__meta div {
+  grid-template-columns: 76px 1fr;
+}
+
+.war-card .hint-card__meta div {
+  grid-template-columns: 104px 1fr;
+}
+
+.refinery__approx {
+  color: var(--text-3);
+}
+
+.refinery__strikes {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.refinery__strikes li {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) 0 var(--space-2) 18px;
+  position: relative;
+  border-bottom: 1px solid var(--fill-1);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+.refinery__strikes li::before {
+  position: absolute;
+  top: calc(var(--space-2) + 0.45em);
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff5a5f;
+  content: '';
+}
+
+.ref-fire__open {
+  justify-self: start;
+  margin-top: 4px;
+}
+
+.ref-fire {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: var(--space-3);
+  border-radius: var(--r-row);
+  background: var(--fill-1);
+  font-size: var(--fs-xs);
+}
+
+.ref-fire p {
+  margin: 0;
+}
+
+.ref-fire h4 {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font: 600 var(--fs-xs) / 1.3 var(--font-body);
+}
+
+.ref-fire__bars {
+  width: 100%;
+  max-width: 360px;
+  height: 80px;
+}
+
+.ref-fire__bars rect {
+  fill: #ff7a1a;
+}
+
+.ref-fire__bars text {
+  fill: var(--text-3);
+  font-size: 10px;
+}
+
+.ref-fire__air {
+  border-collapse: collapse;
+}
+
+.ref-fire__air th,
+.ref-fire__air td {
+  padding: 2px 8px 2px 0;
+  text-align: left;
+  font-weight: 400;
+}
+
+.ref-fire__air thead th {
+  color: var(--text-3);
+}
+
+.ref-fire__up {
+  color: #ff9f0a;
+  font-weight: 600;
+}
+
+.refinery__what {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
+.refinery__sat {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.refinery__sat--seen {
+  color: #ff9f0a;
+}
+
+.refinery__src {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.refinery__src a {
+  color: var(--text-2);
+}
+
+/* ---------- war events and their weapons ---------- */
+
+.war-kinds {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+
+.war-kinds li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.war__dead {
+  color: #ff6b81;
+  font-weight: 600;
+}
+
+.war__sources {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.war__sources a {
+  color: var(--text-2);
+}
+
+.hint-card__more {
+  margin: 0 var(--space-5) var(--space-2);
+}
+
+.news-facts div {
+  grid-template-columns: 160px 1fr;
+}
+
+.war__more {
+  justify-self: start;
+}
+
+.war-story {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.war-story h3,
+.event-full__page h3 {
+  margin: var(--space-2) 0 4px;
+  color: var(--text-2);
+  font: 600 var(--fs-sm) / 1.3 var(--font-body);
+}
+
+.event-full__page h2 {
+  margin: var(--space-4) 0 var(--space-2);
+  font: 600 20px / 1.2 var(--font-body);
+}
+
+.slider {
+  margin: 0;
+}
+
+.slider:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.slider__frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-row);
+  background: #0b0e14;
+}
+
+.slider__frame img {
+  display: block;
+  width: 100%;
+  max-height: 62svh;
+  object-fit: contain;
+}
+
+.slider__btn {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-top: -20px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+
+.slider__btn--prev {
+  left: 10px;
+}
+
+.slider__btn--next {
+  right: 10px;
+  transform: scaleX(-1);
+}
+
+.slider__count {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: var(--fs-xs);
+}
+
+.slider figcaption {
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.slider figcaption a {
+  color: var(--text-2);
+}
+
+.target-map {
+  margin: 0;
+}
+
+.target-map svg {
+  display: block;
+  width: 100%;
+  max-height: 52svh;
+  border-radius: var(--r-row);
+  background: #0e1420;
+}
+
+.target-map__neighbour {
+  fill: #232b3a;
+  stroke: #4c586d;
+  stroke-width: 1;
+}
+
+.target-map__country {
+  fill: #6b7890;
+  font: 600 12px / 1 var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.target-map__land {
+  fill: #1d2738;
+  stroke: #ffd23f;
+  stroke-width: 1.5;
+}
+
+.target-map__place circle {
+  fill: #ff7a45;
+  stroke: #0b0e14;
+  stroke-width: 1.5;
+}
+
+.target-map__place text {
+  fill: #e9eef7;
+  font: 600 13px / 1 var(--font-body);
+  paint-order: stroke;
+  stroke: #0b0e14;
+  stroke-width: 3px;
+}
+
+.ref-fire__smoke {
+  margin: 6px 0 2px;
+}
+
+.ref-sat {
+  margin: 8px 0 0;
+}
+
+.ref-sat__frame {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0b0e14;
+  aspect-ratio: 640 / 440;
+}
+
+.ref-sat__frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ref-sat__frame .note {
+  margin: 0;
+  padding: 24px 12px;
+}
+
+.ref-sat__plant {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border: 2px solid #ffd23f;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.ref-sat__days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+.target-map__leg {
+  fill: none;
+  stroke: #e9eef7;
+  stroke-width: 2.5;
+}
+
+.target-map__leg--plane {
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+}
+
+.target-map__stop circle {
+  fill: #0b0e14;
+  stroke: #e9eef7;
+  stroke-width: 2;
+}
+
+.target-map__stop text {
+  fill: #e9eef7;
+  font: 700 13px / 1 var(--font-body);
+  paint-order: stroke;
+  stroke: #0b0e14;
+  stroke-width: 3px;
+}
+
+.target-map__stop .target-map__stop-n {
+  font-size: 11px;
+  stroke-width: 0;
+}
+
+.target-map__launch line {
+  stroke: #ff2d55;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.target-map__launch--far line {
+  stroke-dasharray: 6 5;
+}
+
+.target-map__launch rect,
+.target-map__head {
+  fill: #ff2d55;
+}
+
+.target-map__launch-name {
+  fill: #ffb3c1;
+  font: 600 12px / 1 var(--font-body);
+  paint-order: stroke;
+  stroke: #0b0e14;
+  stroke-width: 3px;
+}
+
+.target-map__main circle:first-child {
+  fill: rgb(255 45 85 / 0.25);
+  stroke: #ff2d55;
+  stroke-width: 2;
+}
+
+.target-map__main circle:last-child {
+  fill: #ff2d55;
+}
+
+.weapon-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.weapon {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--r-row);
+  background: var(--fill-1);
+}
+
+.weapon__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.weapon__icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #ff2d55;
+  color: #fff;
+}
+
+.weapon--ua .weapon__icon {
+  background: #2f7cf6;
+}
+
+.weapon__name {
+  margin: 0;
+  font: 600 var(--fs-sm) / 1.25 var(--font-body);
+}
+
+.weapon__side {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.weapon__facts {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+}
+
+.weapon__facts div {
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  gap: var(--space-2);
+}
+
+.weapon__facts dt {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.weapon__facts dd {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.hint-card__body .weapon__text,
+.weapon__text {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.weapon__parts summary {
+  color: var(--text-1);
+  font: 600 var(--fs-xs) / 1.3 var(--font-body);
+  cursor: pointer;
+}
+
+.weapon__parts[open] {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.weapon__parts-h {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.weapon__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.weapon__chips li {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--fill-2, var(--fill-1));
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.weapon-catalog__open {
+  justify-self: start;
+  margin-top: var(--space-2);
+}
+
+.weapon-catalog__side h2 {
+  margin: var(--space-4) 0 var(--space-2);
+  font: 600 20px / 1.2 var(--font-body);
+}
+
+.weapon__3d {
+  justify-self: start;
+}
+
+.weapon__model iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 0;
+  border-radius: var(--r-row);
+  background: #0b0e14;
+}
+
+.event-full__page .weapon__model iframe {
+  aspect-ratio: 16 / 9;
+}
+
+.event-full__page .weapon__facts dd,
+.event-full__page .weapon__text {
+  font-size: 15px;
+}
+
 /* ---------- occupation timeline player ---------- */
 
 .occ-player {
@@ -3898,7 +4626,8 @@ input:disabled + .switch__track {
 /* On the 2D map: under the map, clear of the layer panel and the legend on the right. */
 .occ-player--map {
   right: calc(var(--gutter) + 272px);
-  left: var(--gutter);
+  /* Clear of the map style button at the bottom left. */
+  left: calc(var(--gutter) + 72px);
   z-index: 6;
   max-width: 1040px;
   margin-inline: 0;
@@ -3931,6 +4660,11 @@ input:disabled + .switch__track {
   grid-template-columns: auto 1fr;
   gap: 2px var(--space-4);
   align-items: baseline;
+}
+
+/* The week's events take the whole width under the date and the numbers. */
+.occ-player__events {
+  grid-column: 1 / -1;
 }
 
 .occ-player__date {
@@ -4008,6 +4742,74 @@ input:disabled + .switch__track {
 .occ-chart__now {
   stroke: var(--text-1);
   stroke-width: 2;
+}
+
+.occ-chart__tick {
+  position: absolute;
+  bottom: 16px;
+  width: 4px;
+  height: 12px;
+  margin-left: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--hint);
+  opacity: 0.85;
+  cursor: pointer;
+}
+
+.occ-chart__tick:hover,
+.occ-chart__tick:focus-visible {
+  height: 18px;
+  opacity: 1;
+}
+
+.occ-chart__tick--mass {
+  height: 16px;
+}
+
+.occ-player__events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.occ-event {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 10px 3px 3px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill-1);
+  color: var(--text-1);
+  font: 500 var(--fs-xs) / 1.2 var(--font-body);
+  cursor: pointer;
+}
+
+.occ-event:hover {
+  background: var(--fill-2, var(--fill-1));
+}
+
+.occ-event__title {
+  overflow: hidden;
+  max-width: 320px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.occ-event--more {
+  padding: 3px 12px;
+  color: var(--text-2);
+}
+
+.occ-event__dead {
+  color: #ff6b81;
+  white-space: nowrap;
 }
 
 .occ-chart__label {
@@ -6322,8 +7124,15 @@ a.chip-btn {
 .studio:has(.drawer) .city-card {
   right: calc(var(--gutter) + var(--drawer-w) + var(--space-3));
 }
-.weather-map .city-card {
+.weather-map .city-card,
+.weather-map .hint-card {
   z-index: 8;
+}
+
+/* Under the top bar, as the layer panel is. */
+.weather-map .hint-card {
+  top: calc(var(--gutter) + 44px + var(--space-3));
+  max-height: calc(100svh - var(--gutter) * 2 - 44px - var(--space-3));
 }
 .city-card__head {
   display: flex;
@@ -6542,4 +7351,86 @@ a.chip-btn {
   right: auto;
   left: var(--gutter);
   z-index: 8;
+}
+
+.cursor-info__occ {
+  margin: 0;
+  padding: 2px 6px;
+  border-left: 3px solid var(--aqi-4);
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--aqi-4) 14%, transparent);
+  font-size: var(--fs-xs);
+}
+
+/* ---------- nothing on the map of Ukraine covers anything else ---------- */
+
+/* The legend stands left of the layer panel, not over its lower part. */
+@media (min-width: 721px) {
+  .weather-map--ukraine .wm-legend {
+    right: calc(var(--gutter) + 250px + var(--space-3));
+  }
+}
+
+/* The map's attribution goes left of the panel, at the bottom, and the legend stands above it. */
+.weather-map--ukraine:not(:has(.wm-timeline)) .wm-layers {
+  max-height: calc(100svh - var(--gutter) * 2 - 44px - var(--space-3));
+}
+
+@media (min-width: 721px) {
+  .weather-map--ukraine .maplibregl-ctrl-bottom-right {
+    right: calc(var(--gutter) + 250px + var(--space-3));
+    bottom: 0;
+  }
+
+  .weather-map--ukraine:not(:has(.wm-timeline)) .wm-legend {
+    bottom: calc(var(--gutter) + 30px);
+  }
+}
+
+/* The occupation timeline is a mode of its own: the hint and the legend step aside for it. */
+.weather-map:has(.occ-player) .wm-hint,
+.weather-map:has(.occ-player) .wm-legend {
+  display: none;
+}
+
+/* ---------- nothing on the globe covers anything else ---------- */
+
+/* With the "what is on" chip at the top, a card starts below it. */
+.studio:has(.on-now) .hint-card,
+.studio:has(.on-now) .city-card {
+  top: calc(var(--top-h) + 48px);
+}
+
+.studio:has(.on-now) .hint-card {
+  max-height: calc(100svh - var(--top-h) - 48px - var(--gutter) - 76px);
+}
+
+/* An open card takes the right edge: the zoom buttons move to its left. */
+.studio:has(.hint-card) .map-controls {
+  right: calc(var(--gutter) + 400px + var(--space-3));
+}
+
+.studio:has(.city-card) .map-controls {
+  right: calc(var(--gutter) + 360px + var(--space-3));
+}
+
+.studio:has(.drawer):has(.hint-card) .map-controls {
+  right: calc(var(--gutter) + var(--drawer-w) + 400px + 2 * var(--space-3));
+}
+
+.studio:has(.drawer):has(.city-card) .map-controls {
+  right: calc(var(--gutter) + var(--drawer-w) + 360px + 2 * var(--space-3));
+}
+
+/* On a phone: no hover, so the hover hint goes; the legend keeps clear of the attribution and scrolls. */
+@media (max-width: 720px) {
+  .weather-map .wm-hint {
+    display: none;
+  }
+
+  .weather-map--ukraine .wm-legend {
+    bottom: calc(var(--gutter) + 48px);
+    max-height: 38svh;
+    overflow-y: auto;
+  }
 }

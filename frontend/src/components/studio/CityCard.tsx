@@ -11,6 +11,7 @@ import { radLabel } from '../../data/radiation';
 import { useI18n } from '../../i18n/I18n';
 import { popShort, usePlacesText } from '../../i18n/places';
 import { Icon } from './Icon';
+import { OccupationBadge } from './OccupationBadge';
 
 
 type Props = {
@@ -55,6 +56,7 @@ export function CityCard({ place, manifest, onCompare, onWeather, onClose }: Pro
             {country && ` · ${country}`}
           </p>
           <h2 className="city-card__title">{place.name[lang]}</h2>
+          <OccupationBadge lat={place.lat} lon={place.lon} />
         </div>
         <button type="button" className="icon-btn icon-btn--bare" aria-label={t.close} onClick={onClose}>
           <Icon name="close" size={18} />

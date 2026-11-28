@@ -3,6 +3,9 @@
 // would overlap give way to the ones drawn first (the worst first), so the map stays readable at
 // any zoom; zoom in to see more. A layer can be told to keep clear of another one (radiation tags
 // of the air bubbles): a tag that would cover a bubble moves beside it, with a line to its station.
+// While the view moves the same bubbles stay, glued to the ground: placing them afresh every frame
+// made them pop in and out and jump aside, which was unpleasant to watch. They are placed again
+// once the view rests.
 
 import { CanvasLayer } from './canvasLayer';
 import type { Projection } from './flow';
@@ -56,10 +59,24 @@ export class StationLayer extends CanvasLayer {
     return this.data !== null;
   }
 
-  draw(view: Projection): void {
-    const ctx = this.ctx;
-    this.begin();
+  /**
+   * Draws the stations. `keep`: the view is moving, so the stations placed last time stay as they
+   * are (with any step aside), only moved with the ground; none are added or dropped.
+   */
+  draw(view: Projection, keep = false): void {
     const data = this.data;
+    if (keep && data && this.width && this.drawn.length) {
+      const moved: typeof this.drawn = [];
+      for (const d of this.drawn) {
+        const p = view.project(data.lat[d.i], data.lon[d.i]);
+        if (!p) continue;
+        moved.push({ i: d.i, x: p[0] + d.x - d.ax, y: p[1] + d.y - d.ay, ax: p[0], ay: p[1] });
+      }
+      this.drawn = moved;
+      this.paint(data);
+      return;
+    }
+    this.begin();
     this.drawn = [];
     if (!data || !this.width) return;
     // A grid of cells two bubbles wide: a bubble is placed only if no neighbour is too close.
@@ -107,6 +124,13 @@ export class StationLayer extends CanvasLayer {
       else grid.set(k, [{ x, y }]);
       this.drawn.push({ i, x, y, ax, ay });
     }
+    this.paint(data, true);
+  }
+
+  /** Paints the placed stations (the canvas is emptied first unless it just was). */
+  private paint(data: Stations, fresh = false): void {
+    const ctx = this.ctx;
+    if (!fresh) this.begin();
     ctx.font = '700 10.5px Inter Variable, Inter, Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

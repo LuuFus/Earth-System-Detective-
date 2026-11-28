@@ -63,7 +63,11 @@ test.describe('desktop', () => {
   });
 
   test('map of Ukraine', async ({ page }) => {
-    await open(page, '/map?mode=ukraine', 12000);
+    await open(page, '/map?mode=ukraine', 2000);
+    // Only the occupied territories are on at first: the air and fires are turned on for the picture.
+    await page.locator('.wm-ua .switch', { hasText: 'Якість повітря' }).click();
+    await page.locator('.wm-ua .switch', { hasText: 'Пожежі за 48 годин' }).click();
+    await page.waitForTimeout(10000);
     await save(page, 'ukraine-map');
     // A yellow bubble (AQI 51-100) near the middle, found in the bubbles' canvas, opens its card.
     const p = await page.evaluate(() => {

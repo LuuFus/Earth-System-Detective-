@@ -5,6 +5,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { countryExact, countryName } from '../../data/geo';
 import { whenText, type Hint } from '../../data/hints';
+import { nearUkraine, occupiedNow } from '../../data/occupation';
+import { useOccHistory } from '../../hooks/useOccupation';
+import { useStudio } from '../../i18n/useStudio';
 import type { LiveFires, WeatherFrame } from '../../data/live';
 import { distanceKm, fireIndex, weatherAt, type PointIndex } from '../../data/nearby';
 import { localTime } from '../../data/timezones';
@@ -42,6 +45,9 @@ export function CursorInfo({ point, frame, fires, air, hints, layerLine }: Props
   const ref = useRef<HTMLDivElement>(null);
   const [country, setCountry] = useState<{ key: string; code: string | null } | null>(null);
   const [, tick] = useState(0);
+  const occText = useStudio().occupation.here;
+  // Occupied territory is named under the pointer with no layer on (DeepState, the line now).
+  const occ = useOccHistory(!!point && nearUkraine(null, point.lat, point.lon));
 
   // Follow the pointer without re-rendering. The card can appear while the pointer rests, and it
   // changes height as its lines arrive, so it is also placed after every render.
@@ -117,6 +123,7 @@ export function CursorInfo({ point, frame, fires, air, hints, layerLine }: Props
         {code ? <strong>{countryName(code, lang)}</strong> : <strong>{t.sea}</strong>}
         <span>{formatPoint(point.lat, point.lon, lang)}</span>
       </p>
+      {occ && code === 'UA' && occupiedNow(occ, point.lat, point.lon) && <p className="cursor-info__occ">{occText}</p>}
       <p className="cursor-info__main">
         {/* Rounded first, so -0.3 shows as 0 and not as "-0". */}
         {wx && <span className="cursor-info__temp">{nf0.format(Math.round(wx.temp) || 0)}°</span>}

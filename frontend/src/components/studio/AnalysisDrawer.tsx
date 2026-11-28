@@ -22,6 +22,7 @@ import { SeasonChart } from '../SeasonChart';
 import { StatCard, type StatRange } from '../ui/StatCard';
 import { Icon } from './Icon';
 import { Methods } from './Methods';
+import { OccupationBadge } from './OccupationBadge';
 import { PlaceCompare } from './PlaceCompare';
 
 type Props = {
@@ -87,9 +88,18 @@ function download(name: string, blob: Blob) {
 /** Number formats that suit the values on screen: one decimal from 1 up, whole numbers from 100. */
 function formats(lang: 'uk' | 'en', values: number[]) {
   const big = Math.max(0, ...values.filter(Number.isFinite).map(Math.abs));
-  const digits = big >= 100 ? 0 : big >= 1 ? 1 : Math.min(2, digitsFor(big || 0.1));
+  const digits = big >= 100 ? 0 : big >= 0.1 ? 1 : 2;
   return { plain: numberFormat(lang, digits, false), signed: numberFormat(lang, digits) };
 }
+
+/** A number on its own (a difference, a rate): one decimal, more only for small ones (0,03 not 0,0). */
+function smart(lang: 'uk' | 'en', v: number): string {
+  const m = Math.abs(v);
+  return numberFormat(lang, m >= 100 ? 0 : m >= 0.1 ? 1 : m >= 0.01 ? 2 : 3, false)(m);
+}
+
+const DETAIL_KEY = 'analysis-detail';
+const TIP_KEY = 'analysis-tip-seen';
 
 /** The right-hand drawer: places, years, the plain answer from the measured values, the chart and how it is computed. */
 export function AnalysisDrawer(p: Props) {
@@ -103,6 +113,18 @@ export function AnalysisDrawer(p: Props) {
   const [width, setWidth] = useState<number | null>(null);
   const [ahead, setAhead] = useState(false);
   const [geo, setGeo] = useState<GeoCountry[]>([]);
+  // The simple view by default: the answer in words and one chart; numbers and tests on request.
+  const [detail, setDetailState] = useState(() => localStorage.getItem(DETAIL_KEY) === '1');
+  const setDetail = (on: boolean) => {
+    localStorage.setItem(DETAIL_KEY, on ? '1' : '0');
+    setDetailState(on);
+    if (!on && tab === 'methods') setTab('result');
+  };
+  const [tip, setTip] = useState(() => localStorage.getItem(TIP_KEY) !== '1');
+  const closeTip = () => {
+    localStorage.setItem(TIP_KEY, '1');
+    setTip(false);
+  };
   const variable = variableById[p.chartVariable];
   const numeric = variables.filter((v) => v.series);
   const view = p.chartView;
@@ -129,7 +151,7 @@ export function AnalysisDrawer(p: Props) {
     if (v > hi) hi = v;
   }
   const spread = values.length ? hi - lo : 1;
-  const valueDigits = spread >= 40 ? 0 : spread >= 4 ? 1 : 2;
+  const valueDigits = spread >= 40 ? 0 : spread >= 0.4 ? 1 : 2;
   const fmtValue = numberFormat(lang, valueDigits, false);
   // One precision for every rate on screen, set by the largest one.
   const largestRate = Math.max(0, ...results.map((r) => (r.stats ? Math.abs(r.stats.sen * 10) : 0)));
@@ -236,7 +258,19 @@ export function AnalysisDrawer(p: Props) {
           </section>
         )}
 
+        {tip && (
+          <section className="drawer__tip" role="note">
+            <p>{a.steps.tip}</p>
+            <button type="button" className="icon-btn icon-btn--bare icon-btn--small" aria-label={s.close} onClick={closeTip}>
+              <Icon name="close" size={16} />
+            </button>
+          </section>
+        )}
+
         <div className="regions">
+          <h3 className="drawer__step">
+            <span aria-hidden="true">1</span> {a.steps.where}
+          </h3>
           {(['A', 'B'] as Slot[]).map((slot) => {
             const region = slot === 'A' ? p.regionA : p.regionB;
             return (
@@ -255,7 +289,7 @@ export function AnalysisDrawer(p: Props) {
                       {a.cancel}
                     </button>
                   ) : (
-                    <button type="button" className="chip-btn" onClick={() => p.onPick(slot)}>
+                    <button type="button" className="chip-btn" title={a.steps.pickHint} onClick={() => p.onPick(slot)}>
                       {region ? <Icon name="pin" size={16} /> : <Icon name="plus" size={16} />}
                       <span>{slot === 'A' ? a.pickA : a.pickB}</span>
                     </button>
@@ -266,10 +300,12 @@ export function AnalysisDrawer(p: Props) {
                     </button>
                   )}
                 </div>
+                {region && <OccupationBadge lat={regionCentre(region).lat} lon={regionCentre(region).lon} country={region.kind === 'country' ? region.code : undefined} />}
                 <PlaceBox key={`${slot}-${region ? regionName(region, lang) : ''}-${lang}`} slot={slot} region={region} geo={geo} cities={p.cities} onPlace={p.onPlace} />
               </div>
             );
           })}
+          {detail && (
           <div className="drawer__row drawer__row--pick">
             <span className="field__label">{a.pickMode}</span>
             <div className="seg" role="group" aria-label={a.pickMode}>
@@ -280,6 +316,7 @@ export function AnalysisDrawer(p: Props) {
               ))}
             </div>
           </div>
+          )}
           {p.picking && (
             <p className="note" role="status">
               {p.pickMode === 'country' ? a.pickingCountry : a.picking}
@@ -293,8 +330,11 @@ export function AnalysisDrawer(p: Props) {
         </div>
 
         <section className="drawer__what">
+          <h3 className="drawer__step">
+            <span aria-hidden="true">2</span> {a.steps.what}
+          </h3>
           <label className="field">
-            <span className="field__label">{a.variable}</span>
+            <span className="visually-hidden">{a.variable}</span>
             <select className="field__input" value={p.chartVariable} onChange={(e) => p.onChartVariable(e.target.value as VariableId)}>
               {numeric.map((v) => (
                 <option key={v.id} value={v.id}>
@@ -304,6 +344,12 @@ export function AnalysisDrawer(p: Props) {
             </select>
           </label>
           {variable.plain && <p className="note">{a.means(variable.plain[lang])}</p>}
+        </section>
+
+        <section className="drawer__what">
+          <h3 className="drawer__step">
+            <span aria-hidden="true">3</span> {a.steps.when}
+          </h3>
           <YearsPicker
             mode={p.yearMode}
             years={p.years}
@@ -314,11 +360,37 @@ export function AnalysisDrawer(p: Props) {
             onToggle={p.onToggleYear}
             onPeriod={p.onPeriod}
           />
+          {hasSeasons(variable) && (
+            <label className="field field--inline">
+              <span className="field__label">{a.season}</span>
+              <select className="field__input" value={p.season} onChange={(e) => p.onSeason(e.target.value as Season)}>
+                {SEASONS.map((x) => (
+                  <option key={x} value={x}>
+                    {a.seasons[x]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </section>
 
         {p.regionA && (
+          <div className="drawer__mode">
+            <span className="field__label">{a.steps.show}</span>
+            <div className="seg" role="group" aria-label={a.steps.show}>
+              <button type="button" className="seg__btn" aria-pressed={!detail} onClick={() => setDetail(false)}>
+                {a.steps.simple}
+              </button>
+              <button type="button" className="seg__btn" aria-pressed={detail} onClick={() => setDetail(true)}>
+                {a.steps.detail}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {p.regionA && (
           <div className="seg drawer__tabs" role="tablist" aria-label={a.title}>
-            {(['result', 'places', 'methods'] as const).map((id) => (
+            {(detail ? (['result', 'places', 'methods'] as const) : (['result', 'places'] as const)).map((id) => (
               <button key={id} type="button" role="tab" className="seg__btn" aria-selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>
                 {id === 'places' ? placesText.tab : a.tabs[id]}
               </button>
@@ -326,7 +398,7 @@ export function AnalysisDrawer(p: Props) {
           </div>
         )}
 
-        {p.regionA && tab === 'methods' && <Methods results={results} unit={unit} perDecade={perDecade} view={view} />}
+        {p.regionA && tab === 'methods' && detail && <Methods results={results} unit={unit} perDecade={perDecade} view={view} />}
         {p.regionA && tab === 'places' && <PlaceCompare regionA={p.regionA} regionB={p.regionB} manifest={p.manifest} />}
 
         {p.regionA && tab === 'result' && (
@@ -358,7 +430,38 @@ export function AnalysisDrawer(p: Props) {
               <YearsResult results={results} years={p.years} variable={variable} onPickYear={p.onPickYear} shutter={p.shutter} />
             )}
 
-            {ready && p.yearMode === 'period' && (
+            {ready && p.yearMode === 'period' && !detail && (
+              <>
+                <Answer results={annual} from={p.from} to={p.to} variable={variable} />
+                <Chart
+                  ref={chartRef}
+                  series={annual.filter((r) => r.series).map((r) => ({ id: r.slot, name: regionName(r.region, lang), points: r.points, stats: r.stats }))}
+                  unit={variable.unit[lang]}
+                  from={p.from}
+                  to={p.to}
+                  resolution="year"
+                  format={fmtValue}
+                  forecast={0}
+                  bounds={variable.bounds}
+                  marks={[]}
+                  mapYear={p.mapYear}
+                  onPickYear={p.onPickYear}
+                  labels={{
+                    hint: a.steps.chartHint,
+                    noData: a.noData,
+                    expected: a.expected,
+                    range: a.range,
+                    onMap: a.onMap,
+                    monthsShort: a.monthsShort,
+                    trend: a.trendLine,
+                    ...a.chart,
+                  }}
+                />
+                <p className="note">{a.steps.more}</p>
+              </>
+            )}
+
+            {ready && p.yearMode === 'period' && detail && (
               <>
                 <Summary results={annual} from={p.from} to={p.to} variable={variable} season={hasSeasons(variable) && p.season !== 'year' ? a.seasons[p.season].toLowerCase() : null} />
                 <AnalysisStat results={annual} unit={variable.unit[lang]} name={variable.name[lang]} />
@@ -519,6 +622,7 @@ export function AnalysisDrawer(p: Props) {
             )}
           </>
         )}
+        {detail && showRadius && (
         <section className="drawer__settings">
           <div className="drawer__row">
             {showRadius && (
@@ -533,20 +637,9 @@ export function AnalysisDrawer(p: Props) {
                 </select>
               </label>
             )}
-            {hasSeasons(variable) && view === 'year' && (
-              <label className="field field--inline">
-                <span className="field__label">{a.season}</span>
-                <select className="field__input" value={p.season} onChange={(e) => p.onSeason(e.target.value as Season)}>
-                  {SEASONS.map((x) => (
-                    <option key={x} value={x}>
-                      {a.seasons[x]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
           </div>
         </section>
+        )}
       </div>
     </aside>
   );
@@ -803,8 +896,62 @@ function useDiffWords(variable: Variable) {
     const words = variable.more ?? { up: { uk: 'більше', en: 'more' }, down: { uk: 'менше', en: 'less' } };
     const word = (diff > 0 ? words.up : words.down)[lang];
     const share = pct !== null && Number.isFinite(pct) && Math.abs(pct) >= 1 ? ` (${numberFormat(lang, 0)(pct)}%)` : '';
-    return a.by(`${fmt(Math.abs(diff))} ${variable.unit[lang]}`, word) + share;
+    // The list's own format when it shows the difference; finer for a difference below it (0,03 not 0,0).
+    const amount = Math.abs(diff) >= 0.1 ? fmt(Math.abs(diff)) : smart(lang, diff);
+    return a.by(`${amount} ${variable.unit[lang]}`, word) + share;
   };
+}
+
+/**
+ * The answer in a few words for anyone: whether each place really changed and how fast, and how
+ * the two places differ. The numbers behind it are in the detailed view.
+ */
+function Answer({ results, from, to, variable }: { results: RegionResult[]; from: number; to: number; variable: Variable }) {
+  const { lang } = useI18n();
+  const a = useStudio().analysis;
+  const t = a.steps;
+  const unit = variable.unit[lang];
+  const rows = results.filter((r) => r.series);
+  if (!rows.length) return null;
+  const lines = rows.map((r) => {
+    const name = regionName(r.region, lang);
+    const k = verdict(r.stats);
+    if (k === 'significant' && r.stats) {
+      const rate = r.stats.sen * 10;
+      const words = variable.change ? (rate > 0 ? variable.change.up : variable.change.down)[lang] : rate > 0 ? t.rose : t.fell;
+      return { slot: r.slot, text: t.steady(name, from, to, words, `${smart(lang, rate)} ${unit}`) };
+    }
+    return { slot: r.slot, text: k === 'weak' ? t.unsteady(name, from, to) : t.few(name) };
+  });
+  // How the two differ on average over the years shown.
+  let levels: string | null = null;
+  if (rows.length === 2) {
+    const means = rows.map((r) => {
+      const v = r.points.map((q) => q.y).filter(Number.isFinite);
+      return v.length ? v.reduce((x, y) => x + y, 0) / v.length : NaN;
+    });
+    if (means.every(Number.isFinite) && Math.abs(means[0] - means[1]) > 1e-9) {
+      const [hi, lo] = means[0] > means[1] ? [rows[0], rows[1]] : [rows[1], rows[0]];
+      const up = (variable.more ?? { up: { uk: 'більше', en: 'more' } }).up[lang];
+      levels = t.levels(regionName(hi.region, lang), regionName(lo.region, lang), `${smart(lang, means[0] - means[1])} ${unit}`, up);
+    }
+  }
+  return (
+    <section className="answer" aria-label={t.answer}>
+      <h3 className="answer__title">{t.answer}</h3>
+      {lines.map((l) => (
+        <p key={l.slot} className="answer__line">
+          {rows.length > 1 && (
+            <span className={`tile__slot tile__slot--${l.slot.toLowerCase()}`} aria-hidden="true">
+              {l.slot}
+            </span>
+          )}
+          {l.text}
+        </p>
+      ))}
+      {levels && <p className="answer__line answer__line--levels">{levels}</p>}
+    </section>
+  );
 }
 
 /**

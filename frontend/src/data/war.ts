@@ -1,6 +1,6 @@
 // Ukraine war layer: hromadas by their status in the official Ukrainian list (Order No. 376
 // of the Ministry for Development of Communities and Territories), built by
-// data-pipeline/build_occupation.py. Boundaries © OpenStreetMap contributors (ODbL).
+// backend/war/build_occupation.py. Boundaries © OpenStreetMap contributors (ODbL).
 
 export type WarData = {
   source: string;

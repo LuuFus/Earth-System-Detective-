@@ -13,27 +13,35 @@ type Props = { regionA: Region | null; regionB: Region | null; manifest: LiveMan
 const input = (r: Region | null): PlaceInput | null => (r?.kind === 'point' ? { lat: r.lat, lon: r.lon, radiusKm: r.radiusKm, city: r.city } : null);
 const keyOf = (p: PlaceInput | null) => (p ? `${p.lat.toFixed(3)},${p.lon.toFixed(3)},${p.radiusKm}` : '');
 
-/** Results of every metric for one place, filled in as they arrive. */
+const BROKEN: Measure = { value: NaN, note: { uk: 'не вдалося отримати', en: 'could not be fetched' }, failed: true };
+
+/** Results of every metric for one place, filled in as they arrive; `retry` asks again for the ones whose source failed. */
 function useMeasures(place: PlaceInput | null, manifest: LiveManifest | null) {
   const [out, setOut] = useState<{ key: string; values: Partial<Record<MetricId, Measure>> }>({ key: '', values: {} });
   const key = keyOf(place);
   const hasManifest = !!manifest;
-  useEffect(() => {
-    if (!place) return;
+  const run = (ids: MetricId[], keep: boolean) => {
+    if (!place) return () => undefined;
     let cancelled = false;
-    setOut({ key, values: {} });
-    for (const m of METRICS) {
-      void measure(m.id, place, manifest)
-        .catch(() => null)
-        .then((v) => !cancelled && setOut((o) => (o.key === key ? { key, values: { ...o.values, [m.id]: v } } : o)));
+    setOut((o) => ({ key, values: keep && o.key === key ? Object.fromEntries(Object.entries(o.values).filter(([id]) => !ids.includes(id as MetricId))) : {} }));
+    for (const id of ids) {
+      void measure(id, place, manifest)
+        .catch(() => BROKEN)
+        .then((v) => !cancelled && setOut((o) => (o.key === key ? { key, values: { ...o.values, [id]: v } } : o)));
     }
     return () => {
       cancelled = true;
     };
+  };
+  useEffect(
+    () => run(METRICS.map((m) => m.id), false),
     // The place is identified by its key; the manifest only matters once it arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, hasManifest]);
-  return out.key === key ? out.values : {};
+    [key, hasManifest],
+  );
+  const values = out.key === key ? out.values : {};
+  const failed = (Object.keys(values) as MetricId[]).filter((id) => values[id]?.failed);
+  return { values, failed, retry: () => void run(failed, true) };
 }
 
 export function PlaceCompare({ regionA, regionB, manifest }: Props) {
@@ -41,8 +49,11 @@ export function PlaceCompare({ regionA, regionB, manifest }: Props) {
   const t = usePlacesText().compare;
   const a = input(regionA);
   const b = input(regionB);
-  const va = useMeasures(a, manifest);
-  const vb = useMeasures(b, manifest);
+  const ma = useMeasures(a, manifest);
+  const mb = useMeasures(b, manifest);
+  const va = ma.values;
+  const vb = mb.values;
+  const anyFailed = ma.failed.length + mb.failed.length > 0;
   if (!a) return <p className="note">{t.onlyPoints}</p>;
   const name = (r: Region | null, slot: string) => (r?.kind === 'point' && r.name ? r.name[lang] : slot);
   const nf = (digits: number) => new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: digits, minimumFractionDigits: digits });
@@ -55,6 +66,7 @@ export function PlaceCompare({ regionA, regionB, manifest }: Props) {
       <>
         <strong>{nf(m.id === 'pop' ? 0 : m.digits).format(v.value)}</strong>
         {v.note && <small>{v.note[lang]}</small>}
+        {v.why && <small className="place-cmp__why">{v.why[lang]}</small>}
       </>
     );
   };
@@ -135,6 +147,21 @@ export function PlaceCompare({ regionA, regionB, manifest }: Props) {
           ))}
         </dl>
       </details>
+      {anyFailed && (
+        <p className="note">
+          {t.someFailed}{' '}
+          <button
+            type="button"
+            className="text-btn"
+            onClick={() => {
+              ma.retry();
+              mb.retry();
+            }}
+          >
+            {t.retry}
+          </button>
+        </p>
+      )}
       <p className="legend__src">{t.sources}</p>
     </section>
   );

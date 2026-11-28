@@ -3,6 +3,7 @@
 import type { useClock } from '../../hooks/useClock';
 import { JellySlider } from '../ui/JellySlider';
 import { Icon } from './Icon';
+import { SpeedPicker } from './SpeedPicker';
 
 type Props = {
   clock: ReturnType<typeof useClock>;
@@ -24,9 +25,7 @@ export function ClockRow({ clock, length, format, formatTick, majors, sub, disab
       <button type="button" className="play-btn" aria-label={clock.playing ? labels.pause : labels.play} disabled={disabled} onClick={clock.toggle}>
         <Icon name={clock.playing ? 'pause' : 'play'} />
       </button>
-      <button type="button" className="speed-btn" aria-label={`${labels.speed}: ${clock.speed}×`} onClick={clock.nextSpeed}>
-        {clock.speed}×
-      </button>
+      <SpeedPicker value={clock.speed} onChange={clock.setSpeed} label={labels.speed} />
       <JellySlider
         className={`${className}__slider`}
         min={0}

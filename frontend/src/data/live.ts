@@ -1,4 +1,4 @@
-// Live data built every hour by data-pipeline/build_live.py: the NOAA GFS forecast (wind, air
+// Live data built every hour by backend/live/build_live.py: the NOAA GFS forecast (wind, air
 // temperature, rain and snow, gusts, cloud) and NASA FIRMS fires of the last 48 hours.
 
 import { useEffect, useState } from 'react';

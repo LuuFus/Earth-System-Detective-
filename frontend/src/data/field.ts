@@ -10,7 +10,7 @@ export type GridVar = 'u' | 'v' | 't' | 'precip' | 'gust' | 'cloud' | 'aqi' | 'p
 /** Byte for "no value" in the air quality grid (outside the model's domain). */
 const NONE = 255;
 
-/** A byte of the pipeline's files back into the variable's unit (data-pipeline/build_live.py). */
+/** A byte of the pipeline's files back into the variable's unit (backend/live/build_live.py). */
 export function decode(v: GridVar, b: number): number {
   switch (v) {
     case 'u':

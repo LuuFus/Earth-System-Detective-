@@ -1,4 +1,4 @@
-// Gridded fields: the bytes written by data-pipeline/build_live.py decode back to their values,
+// Gridded fields: the bytes written by backend/live/build_live.py decode back to their values,
 // sampling is bilinear and stops at a regional grid's edge, and painting leaves it transparent.
 
 import { describe, expect, it } from 'vitest';

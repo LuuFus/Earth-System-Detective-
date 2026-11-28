@@ -23,7 +23,9 @@ const uk = {
   },
   explore: {
     globe: 'Інтерактивна 3D-модель Землі. Перетягуйте, щоб обертати, прокручуйте, щоб наблизити.',
-    unavailable: 'Ваш браузер не підтримує WebGL, тому 3D-Земля не може відобразитися.',
+    unavailable: 'Браузер не зміг запустити 3D-графіку (WebGL 2), тому 3D-Землі не видно. Причина від браузера:',
+    webglHelp:
+      'Що спробувати у Firefox: відкрийте about:support і в розділі «Графіка» подивіться рядок WebGL 2 (має бути «увімкнено»); оновіть драйвер відеокарти; у налаштуваннях → «Загальні» → «Швидкодія» увімкніть апаратне прискорення; вимкніть розширення, що блокують WebGL. Поки що Україну можна дивитися на 2D-мапі.',
     imagery: 'Підвантажую чіткий знімок NASA',
     search: {
       label: 'Пошук країни або міста',
@@ -93,7 +95,9 @@ const en: Dict = {
   },
   explore: {
     globe: 'Interactive 3D model of Earth. Drag to rotate, scroll to zoom.',
-    unavailable: 'Your browser does not support WebGL, so the 3D Earth cannot be shown.',
+    unavailable: 'The browser could not start 3D graphics (WebGL 2), so the 3D Earth cannot be shown. The browser’s reason:',
+    webglHelp:
+      'What to try in Firefox: open about:support and check the WebGL 2 line under “Graphics” (it should be enabled); update the graphics driver; turn on hardware acceleration in Settings → General → Performance; turn off add-ons that block WebGL. Meanwhile Ukraine can be seen on the 2D map.',
     imagery: 'Loading sharper NASA imagery',
     search: {
       label: 'Find a country or a city',

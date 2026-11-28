@@ -138,4 +138,36 @@ describe('years picked one by one', () => {
     expect(q).toContain('on=cities');
     expect(fromQuery(`?${q}`).state.cities).toBe(true);
   });
+
+  it('the refineries survive the link and go off with everything else', () => {
+    const on = reducer(initialState, { type: 'set', state: { refineries: true } });
+    const q = toQuery(on, null);
+    expect(q).toContain('ref');
+    expect(fromQuery(`?${q}`).state.refineries).toBe(true);
+    expect(reducer(on, { type: 'allOff' }).refineries).toBe(false);
+  });
+});
+
+describe('the globe follows the analysis', () => {
+  it('a season puts its middle month on the globe; a whole year keeps the month', () => {
+    const summer = reducer({ ...initialState, month: 3 }, { type: 'season', season: 'jja' });
+    expect(summer.month).toBe(7);
+    expect(reducer(summer, { type: 'season', season: 'djf' }).month).toBe(1);
+    expect(reducer(summer, { type: 'season', season: 'year' }).month).toBe(7);
+  });
+
+  it("an event's before day stays with the shutter's left year, and in the link", () => {
+    const s = reducer({ ...initialState, variable: 'truecolor', year: 2023 }, { type: 'compare', year: 2003, day: '2003-08-22' });
+    expect(s.compareDay).toBe('2003-08-22');
+    expect(fromQuery(`?${toQuery(s, null)}`).state.compareDay).toBe('2003-08-22');
+    // A day of another year is not the left side's day.
+    expect(reducer(s, { type: 'compare', year: 2005, day: '2003-08-22' }).compareDay).toBeNull();
+  });
+
+  it('a name found for a picked point is kept only if the point is still the same', () => {
+    const s = reducer(initialState, { type: 'region', slot: 'A', region: { kind: 'point', lat: 45, lon: 34, radiusKm: 25 } });
+    const place = { uk: 'Сімферополь (за 10 км), Україна', en: 'Simferopol (10 km away), Ukraine' };
+    expect(reducer(s, { type: 'regionPlace', slot: 'A', lat: 45, lon: 34, place }).regionA).toMatchObject({ place });
+    expect(reducer(s, { type: 'regionPlace', slot: 'A', lat: 46, lon: 34, place }).regionA).not.toHaveProperty('place');
+  });
 });

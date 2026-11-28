@@ -169,26 +169,26 @@ and the t-test p-value agree to the fifth decimal.
 ## Updating the climate data
 
 ```bash
-python data-pipeline/build_gistemp.py            # from the repository root
-python data-pipeline/build_gistemp.py --refresh  # fetch the newest GISTEMP file
+python backend/climate/build_gistemp.py            # from the repository root
+python backend/climate/build_gistemp.py --refresh  # fetch the newest GISTEMP file
 ```
 
 The script downloads `gistemp1200_GHCNv4_ERSSTv5.nc.gz` (about 26 MB) from NASA
-GISS into `data-pipeline/cache/` (git-ignored), averages each cell into calendar
+GISS into `backend/cache/` (git-ignored), averages each cell into calendar
 years (at least 9 valid months) and writes `public/data/gistemp/annual.bin` and
 `meta.json`. Needs Python with numpy and scipy.
 
 Other scripts:
 
 ```bash
-python data-pipeline/build_ozone.py        # NASA Ozone Watch: ozone hole area by year
-python data-pipeline/build_occupation.py   # official list of occupied territories + OSM hromada boundaries
-python data-pipeline/build_geo.py          # Natural Earth: country outlines, capitals, seas, rivers
-python data-pipeline/build_front_history.py # DeepState: occupied territory weekly since April 2022 (≈ 250 versions, cached in cache/front)
+python backend/climate/build_ozone.py        # NASA Ozone Watch: ozone hole area by year
+python backend/war/build_occupation.py   # official list of occupied territories + OSM hromada boundaries
+python backend/geo/build_geo.py          # Natural Earth: country outlines, capitals, seas, rivers
+python backend/war/build_front_history.py # DeepState: occupied territory weekly since April 2022 (≈ 250 versions, cached in cache/front)
 ```
 
 `build_geo.py` downloads Natural Earth layers (about 20 MB of GeoJSON from
-github.com/nvkelso/natural-earth-vector) into `data-pipeline/cache/naturalearth/`,
+github.com/nvkelso/natural-earth-vector) into `backend/cache/naturalearth/`,
 simplifies the lines and writes `public/data/geo/countries.json` (about 550 KB:
 outlines of 237 countries for comparisons) and `labels.json` (about 170 KB: 200
 capitals, 125 seas and oceans, 160 rivers). Ukrainian names of countries,
@@ -208,14 +208,14 @@ pass the new links and date:
 `--docx URL URL URL --edition DD.MM.YYYY`.
 
 NASA Earthdata data needs a free Earthdata Login token: copy
-`data-pipeline/.env.example` to `data-pipeline/.env` and paste the token there
+`backend/.env.example` to `backend/.env` and paste the token there
 (not into `.env.example`!). The `.env` file is never committed.
 
 ```bash
-python data-pipeline/build_no2.py         # OMI NO₂ over Ukraine, monthly since 2005 (~35 min)
-python data-pipeline/build_modis.py ndvi  # MODIS vegetation (NDVI), monthly since 2000
-python data-pipeline/build_modis.py lst   # MODIS daytime land surface temperature
-python data-pipeline/build_fires.py       # NASA FIRMS: fires in Ukraine by month since 2012 (no token needed)
+python backend/climate/build_no2.py         # OMI NO₂ over Ukraine, monthly since 2005 (~35 min)
+python backend/climate/build_modis.py ndvi  # MODIS vegetation (NDVI), monthly since 2000
+python backend/climate/build_modis.py lst   # MODIS daytime land surface temperature
+python backend/fires/build_fires.py       # NASA FIRMS: fires in Ukraine by month since 2012 (no token needed)
 ```
 
 `build_no2.py` reads the daily OMNO2d v003 files through NASA's cloud OPeNDAP and

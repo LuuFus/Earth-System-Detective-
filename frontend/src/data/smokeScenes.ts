@@ -18,6 +18,8 @@ export type SmokeScene = {
   camera: { lat: number; lon: number; distance: number };
   /** Towns to show (English names in the city list); otherwise the biggest in the box. */
   towns?: string[];
+  /** Oil or fuel burned: the smoke is drawn black and dense. */
+  soot?: boolean;
   /** What the smoke did, in a sentence. */
   smoke: Text;
   /** Causes and consequences, when no news item of the story has them. */
@@ -145,6 +147,7 @@ export const SMOKE_SCENES: SmokeScene[] = [
   {
     storyId: 'vasylkiv-2022',
     kind: 'war',
+    soot: true,
     start: '2022-02-26T22',
     hours: 60,
     box: { s: 49.7, n: 50.85, w: 29.4, e: 31.5 },
@@ -166,6 +169,7 @@ export const SMOKE_SCENES: SmokeScene[] = [
   {
     storyId: 'azot-2022',
     kind: 'war',
+    soot: true,
     start: '2022-06-10T12',
     hours: 72,
     box: { s: 48.4, n: 49.5, w: 37.7, e: 39.5 },

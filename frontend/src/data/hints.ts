@@ -11,6 +11,30 @@ export type HintKind = 'fire' | 'water' | 'drought' | 'ice' | 'volcano' | 'air' 
 /** A date as precise as it is known: YYYY-MM-DD, YYYY-MM or YYYY; `to` for a span. */
 export type When = { from: string; to?: string };
 
+/** The long account of a news item (backend/news/build_news_details.py), loaded when it is opened. */
+export type HintDetail = {
+  id: string;
+  sections: { uk: { title: string; text: string }[]; en: { title: string; text: string }[] };
+  translated?: boolean;
+  photos: { src: string; page: string; author: string; license: string; caption?: string }[];
+  facts: { label: Text; value: string }[];
+  wiki: { en: string; uk?: string };
+};
+
+const hintDetails = new Map<string, Promise<HintDetail>>();
+export function loadHintDetail(id: string): Promise<HintDetail> {
+  let p = hintDetails.get(id);
+  if (!p) {
+    p = fetch(`${import.meta.env.BASE_URL}data/news-details/${encodeURIComponent(id)}.json`).then((r) => {
+      if (!r.ok) throw new Error(`news detail ${r.status}`);
+      return r.json() as Promise<HintDetail>;
+    });
+    p.catch(() => hintDetails.delete(id));
+    hintDetails.set(id, p);
+  }
+  return p;
+}
+
 export type Hint = {
   id: string;
   lat: number;
@@ -35,6 +59,11 @@ export type Hint = {
   layer?: VariableId;
   /** A layer on the globe for the exact day of the event (a monthly layer shows that month). */
   show?: { layer: VariableId; date: string; distance?: number };
+  /**
+   * Two days of a layer side by side on the shutter, before (left) and after (right): days picked
+   * for a clear sky. `note`: what the pictures can and cannot show.
+   */
+  compare?: { layer: VariableId; before: string; after: string; distance?: number; note?: Text };
   /** A fire story that replays the satellite fire points day by day. */
   storyId?: string;
   /** Opens the before/after shutter of night lights over Ukraine (2021 and 2022). */
@@ -583,6 +612,16 @@ export const hints: Hint[] = [
     lon: 14.3,
     kind: 'drought',
     layer: 'soil',
+    compare: {
+      layer: 'truecolor',
+      before: '2002-02-15',
+      after: '2025-02-12',
+      distance: 1.25,
+      note: {
+        uk: 'Супутник MODIS знімає з 2000 року, тож саме висихання 1963–1987 років на глобусі не видно: шторка показує озеро у 2002 і 2025 роках у сухий сезон. Відкрита вода лишилася на півдні, решта — болота й очерет.',
+        en: 'MODIS has imaged the Earth since 2000, so the drying of 1963-1987 cannot be shown on the globe: the shutter shows the lake in the dry season of 2002 and 2025. Open water is left in the south; the rest is marsh and reeds.',
+      },
+    },
     title: { uk: 'Озеро Чад', en: 'Lake Chad' },
     when: { from: '1963', to: '1987' },
     place: { uk: 'На межі Чаду, Нігеру, Нігерії й Камеруну', en: 'Where Chad, Niger, Nigeria and Cameroon meet' },
@@ -667,6 +706,16 @@ export const hints: Hint[] = [
     lon: 120.35,
     kind: 'volcano',
     layer: 'gistemp',
+    compare: {
+      layer: 'gistemp',
+      before: '1990',
+      after: '1992',
+      distance: 2.6,
+      note: {
+        uk: 'Шторка показує аномалію температури за рік до виверження (1990) і через рік після (1992): хмара сірчаних крапель затінила Землю, і 1992 рік вийшов помітно холоднішим.',
+        en: 'The shutter shows the temperature anomaly in the year before the eruption (1990) and the year after (1992): a cloud of sulphate droplets shaded the Earth, and 1992 came out clearly colder.',
+      },
+    },
     title: { uk: 'Вулкан Пінатубо', en: 'Mount Pinatubo' },
     when: { from: '1991-06-15' },
     place: { uk: 'Острів Лусон, Філіппіни', en: 'Luzon island, the Philippines' },
@@ -779,6 +828,16 @@ export const hints: Hint[] = [
     lon: -147.08,
     kind: 'ice',
     layer: 'snow',
+    compare: {
+      layer: 'truecolor',
+      before: '2003-08-22',
+      after: '2023-08-05',
+      distance: 1.06,
+      note: {
+        uk: 'Два безхмарні серпневі дні з супутника MODIS, 2003 і 2023: за двадцять років язик льодовика, що сходить у затоку, став набагато коротшим. Початок відступу (1980-ті) на глобусі не видно: MODIS знімає з 2000 року.',
+        en: 'Two cloudless August days from MODIS, 2003 and 2023: in twenty years the tongue of the glacier that reaches the bay became much shorter. The start of the retreat (the 1980s) cannot be shown: MODIS has imaged the Earth since 2000.',
+      },
+    },
     title: { uk: 'Льодовик Колумбія, Аляска', en: 'Columbia Glacier, Alaska' },
     when: { from: '1980', to: '2011' },
     place: { uk: 'Затока Принца Вільяма, Аляска, США', en: 'Prince William Sound, Alaska, USA' },

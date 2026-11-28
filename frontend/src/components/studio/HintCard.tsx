@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { smokeSceneFor } from '../../data/smokeScenes';
 import { useSmokeText } from '../../i18n/smoke';
 import { HINT_KINDS, whenText, type Hint } from '../../data/hints';
@@ -6,6 +7,11 @@ import { variableById } from '../../data/variables';
 import { useI18n } from '../../i18n/I18n';
 import { useLiveText } from '../../i18n/live';
 import { useStudio } from '../../i18n/useStudio';
+import { EventFull, FullButton } from './EventFull';
+import { PhotoSlider } from './EventMedia';
+import { ukFigure } from '../../data/ukWords';
+import { useLoaded } from '../../hooks/useLoaded';
+import { loadHintDetail } from '../../data/hints';
 import { Icon, type IconName } from './Icon';
 
 export function KindBadge({ hint, size = 34 }: { hint: Hint; size?: number }) {
@@ -54,10 +60,12 @@ type CardProps = {
   onBlackout?: () => void;
   /** Turns on the event's layer for its usual date (events with no exact day). */
   onLayer?: (id: string) => void;
+  /** Opens the shutter between the event's before and after days. */
+  onCompare?: (hint: Hint) => void;
 };
 
 /** What an event is about: when and where, what happened, the main causes, the consequences, what can be done. */
-export function HintCard({ hint, onClose, onOpenCase, onShow, onStory, onSmoke, onBlackout, onLayer }: CardProps) {
+export function HintCard({ hint, onClose, onOpenCase, onShow, onStory, onSmoke, onBlackout, onLayer, onCompare }: CardProps) {
   const smokeText = useSmokeText();
   const { lang } = useI18n();
   const s = useStudio();
@@ -65,9 +73,53 @@ export function HintCard({ hint, onClose, onOpenCase, onShow, onStory, onSmoke, 
   const layer = hint.layer ? variableById[hint.layer] : null;
   const shown = hint.show ? variableById[hint.show.layer] : null;
   const showDate = hint.show ? whenText({ from: hint.show.date.length === 10 && variableById[hint.show.layer].imagery?.time === 'monthly' ? hint.show.date.slice(0, 7) : hint.show.date }, lang) : '';
-  const actions = !!(hint.blackout || hint.storyId || (shown && onShow) || (layer && !shown && !hint.blackout && onLayer) || hint.caseId);
-  return (
-    <section className="hint-card" role="dialog" aria-labelledby={`hint-${hint.id}`}>
+  const actions = !!(hint.blackout || hint.storyId || (shown && onShow) || (layer && !shown && !hint.blackout && onLayer) || hint.caseId || (hint.compare && onCompare));
+  const year = (d: string) => (d.length === 4 ? d : whenText({ from: d.slice(0, 7) }, lang));
+  const [full, setFull] = useState(false);
+  // The long account (Wikipedia sections, more photos, key facts), fetched with the card.
+  const detail = useLoaded(() => loadHintDetail(hint.id), true, hint.id);
+  const story = detail ? (lang === 'uk' ? detail.sections.uk : detail.sections.en) : [];
+  const fullPhotos = [
+    ...(hint.photo ? [{ src: photoUrl(hint.photo, 1280), page: photoPage(hint.photo), author: hint.photo.author, license: hint.photo.license, caption: hint.photo.caption[lang] }] : []),
+    ...(detail?.photos ?? []),
+  ];
+  const more = (
+    <>
+      {(detail?.facts.length ?? 0) > 0 && (
+        <section>
+          <h2>{s.news.facts}</h2>
+          <dl className="hint-card__meta news-facts">
+            {detail!.facts.map((f) => (
+              <div key={f.label.en}>
+                <dt>{f.label[lang]}</dt>
+                <dd>{ukFigure(f.value, lang)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+      {story.length > 0 && (
+        <section className="war-story">
+          <h2>{s.news.story}</h2>
+          {lang === 'uk' && detail?.translated && <p className="note">{s.war.translated}</p>}
+          {story.map((x, i) => (
+            <div key={i}>
+              {x.title && <h3>{x.title}</h3>}
+              <p>{x.text}</p>
+            </div>
+          ))}
+          <p className="legend__src">
+            {s.news.from}{' '}
+            <a href={(lang === 'uk' && detail?.wiki.uk) || detail?.wiki.en} target="_blank" rel="noreferrer">
+              Wikipedia
+            </a>
+          </p>
+        </section>
+      )}
+    </>
+  );
+  const photo = (
+    <>
       {hint.photo && (
         <figure className="hint-card__photo">
           <img src={photoUrl(hint.photo, 800)} alt={hint.photo.caption[lang]} />
@@ -79,15 +131,10 @@ export function HintCard({ hint, onClose, onOpenCase, onShow, onStory, onSmoke, 
           </figcaption>
         </figure>
       )}
-      <header className="hint-card__head">
-        <KindBadge hint={hint} />
-        <h2 className="hint-card__title" id={`hint-${hint.id}`}>
-          {hint.title[lang]}
-        </h2>
-        <button type="button" className="icon-btn icon-btn--bare" aria-label={s.close} onClick={onClose}>
-          <Icon name="close" size={18} />
-        </button>
-      </header>
+    </>
+  );
+  const body = (
+    <>
       <div className="hint-card__body">
         <dl className="hint-card__meta">
           <div>
@@ -125,6 +172,7 @@ export function HintCard({ hint, onClose, onOpenCase, onShow, onStory, onSmoke, 
             </ul>
           </section>
         )}
+        {hint.compare?.note && <p className="note">{hint.compare.note[lang]}</p>}
         {hint.action && (
           <section>
             <h3>{t.action}</h3>
@@ -149,8 +197,41 @@ export function HintCard({ hint, onClose, onOpenCase, onShow, onStory, onSmoke, 
           )}
         </ul>
       </div>
+    </>
+  );
+  return (
+    <section className="hint-card" role="dialog" aria-labelledby={`hint-${hint.id}`}>
+      {photo}
+      <header className="hint-card__head">
+        <KindBadge hint={hint} />
+        <h2 className="hint-card__title" id={`hint-${hint.id}`}>
+          {hint.title[lang]}
+        </h2>
+        <FullButton onClick={() => setFull(true)} />
+        <button type="button" className="icon-btn icon-btn--bare" aria-label={s.close} onClick={onClose}>
+          <Icon name="close" size={18} />
+        </button>
+      </header>
+      {full && (
+        <EventFull kicker={whenText(hint.when, lang)} title={hint.title[lang]} onBack={() => setFull(false)}>
+          {fullPhotos.length > 1 ? <PhotoSlider photos={fullPhotos} /> : photo}
+          {body}
+          {more}
+        </EventFull>
+      )}
+      <button type="button" className="chip-btn war__more hint-card__more" onClick={() => setFull(true)}>
+        <Icon name="expand" size={15} />
+        {s.news.details}
+      </button>
+      {body}
       {actions && (
         <div className="hint-card__actions">
+          {hint.compare && onCompare && (
+            <button type="button" className="btn" title={t.compareTitle} onClick={() => onCompare(hint)}>
+              <Icon name="split" size={16} />
+              {t.compare(year(hint.compare.before), year(hint.compare.after))}
+            </button>
+          )}
           {hint.blackout && onBlackout && (
             <button type="button" className="btn" onClick={onBlackout}>
               <Icon name="split" size={16} />

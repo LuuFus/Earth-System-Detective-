@@ -2,12 +2,17 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { countryRegion, regionBox, regionCentre, type Region } from '../analysis/series';
 import { CountrySearch, type Found } from '../components/CountrySearch';
 import { CityCard } from '../components/studio/CityCard';
-import { ForecastPlayer, SmokePlayer } from '../components/studio/SmokePlayer';
+import { ForecastPlayer, RefineryPlayer, SmokePlayer } from '../components/studio/SmokePlayer';
 import { findHotspots, townsAround, type Hotspot } from '../data/hotspots';
 import { smokeSceneFor } from '../data/smokeScenes';
 import { useLoaded } from '../hooks/useLoaded';
 import { useSmoke, type SmokeTarget } from '../hooks/useSmoke';
 import { cityPlace, cityRegion, loadCities, nearestCity, type CityPlace, type WorldCity } from '../data/cities';
+import { pointName } from '../data/placeName';
+import { loadAllRefineries, refineryColor, REFINERY_MARK } from '../data/refineries';
+import { RefineryCard } from '../components/studio/RefineryCard';
+import { WarEventCard } from '../components/studio/WarEventCard';
+import { loadWarEvents, WAR_KINDS, WAR_MARK, warTitle } from '../data/warEvents';
 import {
   Globe,
   type GlobeApi,
@@ -42,7 +47,7 @@ import { WeatherPanel } from '../components/studio/WeatherPanel';
 import { TopBar } from '../components/TopBar';
 import { cases, type Case } from '../data/cases';
 import { eventsFor } from '../data/events';
-import { countryAt, countryName, loadBorders, loadCountries, loadLabels, type GeoBorders, type GeoCountry, type GeoLabels } from '../data/geo';
+import { countryAt, countryName, loadBorders, loadDistricts, loadCountries, loadLabels, type GeoBorders, type GeoCountry, type GeoLabels } from '../data/geo';
 import { HINT_KINDS, hintById, hints, whenText, type Hint } from '../data/hints';
 import { cellIndex } from '../data/gistemp';
 import { imageryDate, imageryYears, nearbyDates, variableById, type Variable, type VariableId } from '../data/variables';
@@ -76,7 +81,7 @@ import { useI18n } from '../i18n/I18n';
 import { numberFormat, regionName } from '../i18n/format';
 import { useLiveText } from '../i18n/live';
 import { useStudio } from '../i18n/useStudio';
-import { fromQuery, initialState, reducer, toQuery, type ExploreState, type Light, type Slot } from '../state/explore';
+import { fromQuery, initialState, reducer, SEASON_MIDDLE, toQuery, type ExploreState, type Light, type Slot } from '../state/explore';
 
 const GISTEMP_YEARS: [number, number] = [1880, 2025];
 /** Blackout comparison: clear nights over all of Ukraine before the invasion (2021) and during the power cuts (2022). */
@@ -110,6 +115,10 @@ export default function Explore() {
     return initial.caseToApply ? reducer(hydrated, { type: 'case', c: initial.caseToApply }) : hydrated;
   });
   const [view, setView] = useState<GlobeView | null>(initial.view);
+  // Regions and raions: fetched the first time the borders are on and the view comes close.
+  const [nearOnce, setNearOnce] = useState(false);
+  if (!nearOnce && state.borders && view && view.distance < 2.0) setNearOnce(true);
+  const districts = useLoaded(loadDistricts, nearOnce);
   // On a screen too narrow for both side panels with the globe between them, the one opened last
   // stays and the other folds away (the rail opens it again).
   const sides = useRef({ panel: state.panel, analysis: state.analysisOpen });
@@ -198,16 +207,27 @@ export default function Explore() {
 
   // Map layers
   const climate = useClimateLayer(state.variable === 'gistemp' || state.extra.includes('gistemp'), state.gistempMode, state.year, state.from, state.to);
+  // The date a layer shows for a year. Monthly layers follow the month picker; daily ones use an
+  // event's exact day, the middle of the season picked in the analysis, or their own day of the
+  // year (ozone hole: 1 October).
+  const dateOf = useCallback(
+    (layer: Variable, img: NonNullable<Variable['imagery']>, year: number) => {
+      // An exact day for this year: the event's day on the right, its "before" day on the left.
+      const exact =
+        img.time === 'daily' ? ([state.day, state.compareDay].find((d) => d && d.startsWith(String(year)) && d >= img.first && d <= img.last) ?? null) : null;
+      if (state.blackout && layer.id === 'nightlights' && BLACKOUT_DATES[year]) return BLACKOUT_DATES[year];
+      if (exact) return exact;
+      if (img.time !== 'daily') return imageryDate(img, year, state.month);
+      return state.season !== 'year' ? imageryDate(img, year, SEASON_MIDDLE[state.season], 15) : imageryDate(img, year);
+    },
+    [state.month, state.blackout, state.day, state.compareDay, state.season],
+  );
   // One map layer for a year: imagery from GIBS for that date.
   const imageryOf = useCallback(
     (layer: Variable | null, year: number) => {
       const img = layer?.imagery;
       if (!layer || !img) return null;
-      // Daily layers use their own day of the year (ozone hole: 1 October); monthly ones follow the month picker.
-      // An event can ask for its exact day; otherwise daily layers use their own day of the year.
-      const exact = state.day && img.time === 'daily' && state.day.startsWith(String(year)) && state.day >= img.first && state.day <= img.last ? state.day : null;
-      const date =
-        state.blackout && layer.id === 'nightlights' && BLACKOUT_DATES[year] ? BLACKOUT_DATES[year] : exact ?? (img.time === 'daily' ? imageryDate(img, year) : imageryDate(img, year, state.month));
+      const date = dateOf(layer, img, year);
       // Points are drawn by the server at a fixed size, so finer levels just make them sharper.
       const wmsLevel = img.points ? 10 : (WMS_LEVEL[img.matrixSet] ?? 6);
       let source =
@@ -227,7 +247,7 @@ export default function Explore() {
       if (img.native !== undefined) source = nativeSource(source, img.native, img.landOnly ? 3 : 0);
       return { source, opacity: img.points || layer.id === 'truecolor' ? 1 : 0.85, points: img.points, landOnly: img.landOnly };
     },
-    [state.month, state.blackout, state.day],
+    [dateOf],
   );
   const imageryFor = useCallback((year: number) => imageryOf(variable, year), [imageryOf, variable]);
   const imagery = useMemo(() => imageryFor(state.year), [imageryFor, state.year]);
@@ -651,13 +671,52 @@ export default function Explore() {
   // Hints about anomalies: marks on the globe when zoomed in, a card when clicked.
   const [hintId, setHintId] = useState<string | null>(null);
   // Events of the layer on the globe show at any zoom; the rest when zoomed in.
+  // Refineries struck by Ukraine: their own marks among the events, at any zoom while on.
+  // Both sides: Russian plants Ukraine struck, Ukrainian plants Russia struck.
+  const refineries = useLoaded(loadAllRefineries, state.refineries);
+  const plants = useMemo(() => (refineries ? [...refineries.ru.refineries, ...(refineries.ua?.refineries ?? [])] : []), [refineries]);
+  const [refId, setRefId] = useState<string | null>(null);
+  // Russian strikes on Ukraine and the crimes of the occupation: a mark of its kind for each.
+  // Also for the occupation timeline, which lists the events of each week.
+  const warEvents = useLoaded(loadWarEvents, state.attacks || occOpen);
+  const [warId, setWarId] = useState<string | null>(null);
   const globeHints = useMemo<GlobeHint[]>(
-    () => hints.map((h) => ({ id: h.id, lat: h.lat, lon: h.lon, label: h.title[lang], color: HINT_KINDS[h.kind].color, icon: HINT_KINDS[h.kind].icon, always: !!h.layer && h.layer === state.variable })),
-    [lang, state.variable],
+    () => [
+      ...hints.map((h) => ({ id: h.id, lat: h.lat, lon: h.lon, label: h.title[lang], color: HINT_KINDS[h.kind].color, icon: HINT_KINDS[h.kind].icon, always: !!h.layer && h.layer === state.variable })),
+      ...(state.refineries && refineries
+        ? plants.map((r) => ({ id: `${REFINERY_MARK}${r.id}`, lat: r.lat, lon: r.lon, label: r.name[lang], color: refineryColor(r), icon: 'refinery', always: true }))
+        : []),
+      ...(state.attacks && warEvents
+        ? warEvents.events.map((e) => ({
+            id: `${WAR_MARK}${e.id}`,
+            lat: e.lat,
+            lon: e.lon,
+            label: warTitle(e, lang, (d) => s.war.wave(whenText({ from: d }, lang))),
+            color: WAR_KINDS[e.kind].color,
+            icon: WAR_KINDS[e.kind].icon,
+            always: true,
+          }))
+        : []),
+    ],
+    [lang, state.variable, state.refineries, refineries, plants, state.attacks, warEvents, s.war],
   );
   const [hintHover, setHintHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const onHintHover = useCallback((id: string | null, x: number, y: number) => setHintHover(id ? { id, x, y } : null), []);
   const onHint = useCallback((id: string) => {
+    if (id.startsWith(REFINERY_MARK)) {
+      setHintId(null);
+      setWarId(null);
+      setRefId(id.slice(REFINERY_MARK.length));
+      return;
+    }
+    if (id.startsWith(WAR_MARK)) {
+      setHintId(null);
+      setRefId(null);
+      setWarId(id.slice(WAR_MARK.length));
+      return;
+    }
+    setRefId(null);
+    setWarId(null);
     setHintId(id);
     dispatch({ type: 'panel', panel: null });
   }, []);
@@ -673,6 +732,19 @@ export default function Explore() {
       pickStory(null);
       dispatch({ type: 'show', variable: h.show.layer, date: h.show.date });
       globe.current?.flyTo(h.lat, h.lon, h.show.distance ?? 1.6);
+    },
+    [pickStory],
+  );
+  // Before and after on the shutter, on the days picked for a clear sky.
+  const onCompareEvent = useCallback(
+    (h: Hint) => {
+      const c = h.compare;
+      if (!c) return;
+      pickStory(null);
+      setHintId(null);
+      dispatch({ type: 'show', variable: c.layer, date: c.after });
+      dispatch({ type: 'compare', year: Number(c.before.slice(0, 4)), day: c.before });
+      globe.current?.flyTo(h.lat, h.lon, c.distance ?? 1.6);
     },
     [pickStory],
   );
@@ -782,6 +854,7 @@ export default function Explore() {
       if (r?.kind !== 'point' || r.city || r.name) continue;
       const near = nearestCity(cityList, r.lat, r.lon, 1);
       if (near) dispatch({ type: 'region', slot, region: { ...cityRegion(cityPlace(near.city)), radiusKm: r.radiusKm } });
+      else if (!r.place) void pointName(cityList, r.lat, r.lon).then((place) => dispatch({ type: 'regionPlace', slot, lat: r.lat, lon: r.lon, place }));
     }
   }, [cityList, state.regionA, state.regionB]);
 
@@ -842,8 +915,10 @@ export default function Explore() {
         return;
       }
       dispatch({ type: 'region', slot, region: { kind: 'point', lat: p.lat, lon: p.lon, radiusKm: state.radiusKm } });
+      // A name for the point instead of its coordinates: the nearest city and the country.
+      void pointName(cityList, p.lat, p.lon).then((place) => dispatch({ type: 'regionPlace', slot, lat: p.lat, lon: p.lon, place }));
     },
-    [state.picking, state.radiusKm, state.pickMode, state.panel],
+    [state.picking, state.radiusKm, state.pickMode, state.panel, cityList],
   );
 
   // The colour map of the layer on the globe, to read values under the pointer.
@@ -867,7 +942,7 @@ export default function Explore() {
   } else if (hover && variable?.imagery?.points) {
     // Fire points of one archive day: whether a point is under the pointer, and which day it is.
     const c = globe.current?.sampleImagery(hover.lat, hover.lon);
-    const day = state.day ?? imageryDate(variable.imagery, state.year);
+    const day = dateOf(variable, variable.imagery, state.year);
     layerLine = liveText.layerScale.fireDay(whenText({ from: day }, lang), !!c && c[3] > 40);
   } else if (hover && variable) {
     // Any NASA GIBS layer: the colour under the pointer read back through the layer's colour map.
@@ -900,6 +975,8 @@ export default function Explore() {
     ...(state.aqi ? [{ id: 'aqi', label: o.aqi, off: set({ type: 'set', state: { aqi: false } }) }] : []),
     ...(state.radiation ? [{ id: 'radiation', label: o.radiation, off: set({ type: 'set', state: { radiation: false } }) }] : []),
     ...(state.front ? [{ id: 'front', label: o.front, off: set({ type: 'set', state: { front: false } }) }] : []),
+    ...(state.attacks ? [{ id: 'attacks', label: s.war.layer, off: set({ type: 'set', state: { attacks: false } }) }] : []),
+    ...(state.refineries ? [{ id: 'refineries', label: s.refinery.layer, off: set({ type: 'set', state: { refineries: false } }) }] : []),
     ...(state.war ? [{ id: 'war', label: o.war, off: set({ type: 'war', on: false }) }] : []),
     ...(state.wind ? [{ id: 'wind', label: o.wind, off: set({ type: 'set', state: { wind: false } }) }] : []),
     ...(state.field !== 'none' ? [{ id: 'field', label: o.field(liveText.weatherGlobe.fields[state.field]), off: set({ type: 'set', state: { field: 'none' } }) }] : []),
@@ -913,6 +990,7 @@ export default function Explore() {
       <Globe
         label={t.explore.globe}
         fallback={t.explore.unavailable}
+        fallbackHelp={t.explore.webglHelp}
         lang={lang}
         data={climate.overlay}
         imagery={imagery}
@@ -924,6 +1002,7 @@ export default function Explore() {
         hints={globeHints}
         geo={geoLabels}
         borderLines={borderLines}
+        districts={districts}
         labelLayers={state.labels}
         outlines={outlines}
         light={globeLight}
@@ -987,7 +1066,7 @@ export default function Explore() {
           {state.panel === 'fires' && (
             <FiresPanel
               archiveDay={
-                state.variable === 'fires' || state.extra.includes('fires') ? (state.day ?? imageryDate(variableById.fires.imagery!, state.year)) : null
+                state.variable === 'fires' || state.extra.includes('fires') ? dateOf(variableById.fires, variableById.fires.imagery!, state.year) : null
               }
               onArchiveDay={(date) => dispatch({ type: 'show', variable: 'fires', date, keep: true })}
               comparing={state.compare !== null}
@@ -1014,6 +1093,11 @@ export default function Explore() {
               blackout={state.blackout}
               onAqi={(on) => dispatch({ type: 'set', state: { aqi: on } })}
               onRadiation={(on) => dispatch({ type: 'set', state: { radiation: on } })}
+              attacks={state.attacks}
+              onAttacks={(on) => dispatch({ type: 'set', state: { attacks: on } })}
+              attackCount={warEvents ? warEvents.events.length : null}
+              refineries={state.refineries}
+              onRefineries={(on) => dispatch({ type: 'set', state: { refineries: on } })}
               onFront={(on) => dispatch({ type: 'set', state: { front: on } })}
               onWar={(on) => dispatch({ type: 'war', on })}
               onLiveFires={(on) => dispatch({ type: 'set', state: { liveFires: on } })}
@@ -1152,7 +1236,34 @@ export default function Explore() {
         />
       )}
 
-      {occOpen && !story && occ.history && <OccupationPlayer history={occ.history} onPos={onOccPos} onClose={() => setOccOpen(false)} />}
+      {smoke.state?.kind === 'refinery' && (
+        <RefineryPlayer
+          key={`${smoke.state.plant.id}|${smoke.state.strike}|${smoke.state.status}`}
+          plant={smoke.state.plant.name}
+          strike={smoke.state.strike}
+          days={smoke.state.days}
+          start={smoke.state.start}
+          hours={smoke.state.hours}
+          status={smoke.state.status}
+          towns={smoke.state.towns}
+          onTime={(h) => smoke.layer.setTime(h)}
+          onClose={smoke.close}
+        />
+      )}
+      {occOpen && !story && occ.history && (
+        <OccupationPlayer
+          history={occ.history}
+          onPos={onOccPos}
+          onClose={() => setOccOpen(false)}
+          events={warEvents?.events}
+          onEvent={(e) => {
+            setHintId(null);
+            setRefId(null);
+            setWarId(e.id);
+            if (!e.wide) globe.current?.flyTo(e.lat, e.lon, 1.25);
+          }}
+        />
+      )}
       {occOpen && !story && !occ.history && (
         <p className="explore__status" role="status">
           {occ.status === 'error' ? liveText.occupation.error : liveText.occupation.loading}
@@ -1225,6 +1336,7 @@ export default function Explore() {
           }}
           onLayer={(id) => dispatch({ type: 'variable', id: id as VariableId })}
           onShow={onShowEvent}
+          onCompare={onCompareEvent}
           onStory={onEventStory}
           onSmoke={onEventSmoke}
           onBlackout={() => {
@@ -1235,6 +1347,25 @@ export default function Explore() {
         />
       )}
       {hintHover && !hintId && hintById[hintHover.id] && <HintPreview hint={hintById[hintHover.id]} x={hintHover.x} y={hintHover.y} />}
+      {warId && warEvents && (state.attacks || occOpen) && (() => {
+        const e = warEvents.events.find((x) => x.id === warId);
+        return e ? <WarEventCard key={e.id} event={e} onClose={() => setWarId(null)} /> : null;
+      })()}
+      {refId && refineries && state.refineries && (() => {
+        const r = plants.find((x) => x.id === refId);
+        return r ? (
+          <RefineryCard
+            key={r.id}
+            refinery={r}
+            data={r.country === 'UA' && refineries.ua ? refineries.ua : refineries.ru}
+            onClose={() => setRefId(null)}
+            onSmoke={(s) => {
+              setRefId(null);
+              smoke.openRefinery({ id: r.id, name: r.name[lang], lat: r.lat, lon: r.lon }, s.date, s.fire ?? [], cityList ?? [], lang);
+            }}
+          />
+        ) : null;
+      })()}
 
       <OnNow items={onNow} onAllOff={() => dispatch({ type: 'allOff' })} />
 

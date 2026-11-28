@@ -1,6 +1,8 @@
 // The Cities layer on the globe: a dot, the name and the population of each city, drawn on one
 // canvas. The closer the view, the smaller the cities that get a name; bigger cities win the
-// place when names would overlap, and a city without room keeps just its dot.
+// place when names would overlap, and a city without room keeps just its dot. While the view moves
+// the same names stay, moved with the ground (placing them afresh every frame made them flicker);
+// they are placed again once the view rests.
 
 import { CanvasLayer } from './canvasLayer';
 import type { Projection } from './flow';
@@ -8,6 +10,7 @@ import type { Projection } from './flow';
 export type CityPoint = { id: number; uk: string; en: string; lat: number; lon: number; pop: number };
 
 type Placed = { id: number; x: number; y: number; x0: number; y0: number; x1: number; y1: number };
+type Label = { p: Placed; city: CityPoint; name: string; pop: string; big: boolean; dotOnly: boolean };
 
 /** The smallest city that gets a mark at a scale (screen pixels per degree of latitude). */
 export function minPopulation(pixelsPerDegree: number): number {
@@ -26,6 +29,7 @@ export function minPopulation(pixelsPerDegree: number): number {
 export class CityLayer extends CanvasLayer {
   private cities: CityPoint[] | null = null;
   private placed: Placed[] = [];
+  private labels: Label[] = [];
   private widths = new Map<string, number>();
   lang: 'uk' | 'en' = 'uk';
   hovered = -1;
@@ -39,6 +43,7 @@ export class CityLayer extends CanvasLayer {
     this.cities = cities ? [...cities].sort((a, b) => b.pop - a.pop) : null;
     this.canvas.hidden = !cities;
     this.placed = [];
+    this.labels = [];
     if (!cities) this.clear();
   }
 
@@ -53,10 +58,26 @@ export class CityLayer extends CanvasLayer {
     return w;
   }
 
-  draw(view: Projection): void {
+  /** Draws the names. `keep`: the view is moving, so last time's names stay, moved with the ground. */
+  draw(view: Projection, keep = false): void {
     this.begin();
-    this.placed = [];
     const cities = this.cities;
+    if (keep && cities && this.width && this.labels.length) {
+      const moved: Label[] = [];
+      for (const l of this.labels) {
+        const s = view.project(l.city.lat, l.city.lon);
+        if (!s) continue;
+        const dx = s[0] - l.p.x;
+        const dy = s[1] - l.p.y;
+        moved.push({ ...l, p: { id: l.p.id, x: s[0], y: s[1], x0: l.p.x0 + dx, y0: l.p.y0 + dy, x1: l.p.x1 + dx, y1: l.p.y1 + dy } });
+      }
+      this.labels = moved;
+      this.placed = moved.map((l) => l.p);
+      this.paint();
+      return;
+    }
+    this.placed = [];
+    this.labels = [];
     if (!cities || !this.width) return;
     const minPop = minPopulation(view.pixelsPerDegree());
     const nameFont = (big: boolean) => `${big ? 650 : 550} ${big ? 12 : 11}px Inter Variable, Inter, Arial, sans-serif`;
@@ -84,7 +105,7 @@ export class CityLayer extends CanvasLayer {
         }
       }
     };
-    const labels: { p: Placed; name: string; pop: string; big: boolean; dotOnly: boolean }[] = [];
+    const labels: Label[] = [];
     for (const c of cities) {
       if (c.pop < minPop) break;
       const s = view.project(c.lat, c.lon);
@@ -97,14 +118,22 @@ export class CityLayer extends CanvasLayer {
       const box = { x0: x - 5, y0: y - 8, x1: x + 8 + w, y1: y + 8 };
       if (free(box)) {
         take({ id: c.id, x, y, ...box });
-        labels.push({ p: this.placed[this.placed.length - 1], name, pop, big, dotOnly: false });
+        labels.push({ p: this.placed[this.placed.length - 1], city: c, name, pop, big, dotOnly: false });
       } else {
         const dot = { x0: x - 4, y0: y - 4, x1: x + 4, y1: y + 4 };
         if (!free(dot)) continue;
         take({ id: c.id, x, y, ...dot });
-        labels.push({ p: this.placed[this.placed.length - 1], name, pop, big, dotOnly: true });
+        labels.push({ p: this.placed[this.placed.length - 1], city: c, name, pop, big, dotOnly: true });
       }
     }
+    this.labels = labels;
+    this.paint();
+  }
+
+  private paint(): void {
+    const labels = this.labels;
+    const nameFont = (big: boolean) => `${big ? 650 : 550} ${big ? 12 : 11}px Inter Variable, Inter, Arial, sans-serif`;
+    const popFont = '400 10px Inter Variable, Inter, Arial, sans-serif';
     const ctx = this.ctx;
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';

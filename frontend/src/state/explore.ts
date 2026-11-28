@@ -3,7 +3,8 @@
 import type { Region, Season } from '../analysis/series';
 import { cases, type Case, type GistempMode } from '../data/cases';
 import { countries } from '../data/countries';
-import { variableById, type VariableId } from '../data/variables';
+import { variableById, type Text, type VariableId } from '../data/variables';
+import type { Speed } from '../components/studio/SpeedPicker';
 
 export type Panel = 'layers' | 'fires' | 'ukraine' | 'weather' | 'cases' | 'glossary' | 'share';
 /** How the globe is lit: evenly, by the real Sun (night side with city lights), or all night. */
@@ -58,9 +59,11 @@ export type ExploreState = {
   panel: Panel | null;
   analysisOpen: boolean;
   playing: boolean;
-  speed: 1 | 2 | 4;
+  speed: Speed;
   /** Before/after shutter: the year on the left of the globe, or null when off. */
   compare: number | null;
+  /** An exact day for the shutter's left side (an event's "before"), or null. */
+  compareDay: string | null;
   /** Map style: shaded relief under the imagery, and the lighting. */
   relief: boolean;
   light: Light;
@@ -72,6 +75,10 @@ export type ExploreState = {
   aqi: boolean;
   radiation: boolean;
   front: boolean;
+  /** Russian oil refineries struck by Ukraine, with their strike dates and sources. */
+  refineries: boolean;
+  /** Russian strikes on Ukraine and the crimes of the occupation. */
+  attacks: boolean;
   /** Blackout: night lights over Ukraine before and during the November 2022 blackouts. */
   blackout: boolean;
   /** Wind on the globe as moving lines, and a weather field under it (NOAA GFS). */
@@ -108,6 +115,7 @@ export const initialState: ExploreState = {
   playing: false,
   speed: 1,
   compare: null,
+  compareDay: null,
   relief: true,
   light: 'flat',
   liveFires: false,
@@ -115,6 +123,8 @@ export const initialState: ExploreState = {
   aqi: false,
   radiation: false,
   front: false,
+  refineries: false,
+  attacks: false,
   blackout: false,
   wind: false,
   field: 'none',
@@ -144,16 +154,19 @@ export type Action =
   | { type: 'weatherAt'; place: WeatherPlace }
   | { type: 'war'; on: boolean }
   | { type: 'region'; slot: Slot; region: Region | null }
+  /** A name found for a point picked on the globe; ignored if the point has changed meanwhile. */
+  | { type: 'regionPlace'; slot: Slot; lat: number; lon: number; place: Text }
   | { type: 'picking'; slot: Slot | null }
   | { type: 'radius'; km: number }
   | { type: 'chartVariable'; id: VariableId }
   | { type: 'panel'; panel: Panel | null }
   | { type: 'analysis'; open: boolean }
   | { type: 'play'; on: boolean }
-  | { type: 'speed'; speed: 1 | 2 | 4 }
-  | { type: 'compare'; year: number | null }
+  | { type: 'speed'; speed: Speed }
+  /** The shutter's left year (null closes it); `day`: an exact day for a daily layer on that side. */
+  | { type: 'compare'; year: number | null; day?: string }
   | { type: 'case'; c: Case }
-  | { type: 'set'; state: Partial<Pick<ExploreState, 'relief' | 'light' | 'liveFires' | 'cities' | 'aqi' | 'radiation' | 'front' | 'wind' | 'field'>> }
+  | { type: 'set'; state: Partial<Pick<ExploreState, 'relief' | 'light' | 'liveFires' | 'cities' | 'aqi' | 'radiation' | 'front' | 'refineries' | 'attacks' | 'wind' | 'field'>> }
   | { type: 'blackout'; on: boolean }
   /** An event's layer on its exact day. */
   | { type: 'show'; variable: VariableId; date: string; /** Keep the main layer on under it. */ keep?: boolean }
@@ -164,6 +177,9 @@ function chartFor(id: VariableId | null, current: VariableId): VariableId {
   if (id && variableById[id].series) return id;
   return current;
 }
+
+/** The middle month of each season (winter: January of its year). */
+export const SEASON_MIDDLE: Record<Exclude<Season, 'year'>, number> = { djf: 1, mam: 4, jja: 7, son: 10 };
 
 /** At most this many layers on the globe at once: more would only hide one another. */
 export const MAX_LAYERS = 3;
@@ -242,6 +258,8 @@ export function reducer(state: ExploreState, action: Action): ExploreState {
         aqi: false,
         radiation: false,
         front: false,
+        refineries: false,
+        attacks: false,
         war: false,
         wind: false,
         field: 'none',
@@ -281,6 +299,7 @@ export function reducer(state: ExploreState, action: Action): ExploreState {
       const base: ExploreState = {
         ...state,
         compare: action.year,
+        compareDay: action.year !== null && action.day?.startsWith(String(action.year)) ? action.day : null,
         blackout: action.year === null ? false : state.blackout,
         playing: false,
         gistempMode: action.year !== null && state.variable === 'gistemp' ? 'year' : state.gistempMode,
@@ -296,7 +315,9 @@ export function reducer(state: ExploreState, action: Action): ExploreState {
     case 'period':
       return { ...state, from: Math.min(action.from, action.to), to: Math.max(action.from, action.to) };
     case 'season':
-      return { ...state, season: action.season };
+      // The globe shows the season too: its middle month (a monthly layer), or the middle of that
+      // month (a daily one). A whole year keeps the month it had.
+      return { ...state, season: action.season, month: action.season === 'year' ? state.month : SEASON_MIDDLE[action.season], day: null };
     case 'borders':
       return { ...state, borders: action.on };
     case 'labels':
@@ -317,6 +338,12 @@ export function reducer(state: ExploreState, action: Action): ExploreState {
         analysisOpen: action.region ? true : state.analysisOpen,
         caseId: null,
       };
+    case 'regionPlace': {
+      const key = action.slot === 'A' ? 'regionA' : 'regionB';
+      const r = state[key];
+      if (r?.kind !== 'point' || r.name || r.lat !== action.lat || r.lon !== action.lon) return state;
+      return { ...state, [key]: { ...r, place: action.place } };
+    }
     case 'picking':
       return { ...state, picking: action.slot };
     case 'radius': {
@@ -454,12 +481,15 @@ export function toQuery(state: ExploreState, view: CameraView | null): string {
   if (state.chartVariable !== chartFor(state.variable, 'gistemp')) q.set('cv', state.chartVariable);
   if (state.chartView !== 'year') q.set('cr', state.chartView);
   if (state.compare !== null) q.set('cmp', String(state.compare));
+  if (state.compareDay) q.set('cd', state.compareDay);
   const on = [
     !state.relief && 'sat',
     state.liveFires && 'fires',
     state.cities && 'cities',
     state.aqi && 'aqi',
     state.radiation && 'rad',
+    state.refineries && 'ref',
+    state.attacks && 'att',
     state.front && 'front',
     state.blackout && 'blackout',
     state.wind && 'wind',
@@ -518,12 +548,16 @@ export function fromQuery(search: string): { state: Partial<ExploreState>; view:
   if (cr === 'month' || cr === 'day' || cr === 'cycle') state.chartView = cr;
   const cmp = Number(q.get('cmp'));
   if (cmp > 1800 && cmp < 2100) state.compare = cmp;
+  const cd = q.get('cd');
+  if (cd && /^\d{4}-\d{2}-\d{2}$/.test(cd) && state.compare === Number(cd.slice(0, 4))) state.compareDay = cd;
   const on = new Set((q.get('on') ?? '').split(','));
   if (on.has('sat')) state.relief = false;
   if (on.has('fires')) state.liveFires = true;
   if (on.has('cities')) state.cities = true;
   if (on.has('aqi')) state.aqi = true;
   if (on.has('rad')) state.radiation = true;
+  if (on.has('ref')) state.refineries = true;
+  if (on.has('att')) state.attacks = true;
   if (on.has('front')) state.front = true;
   if (on.has('blackout') && state.variable === 'nightlights') state.blackout = true;
   if (on.has('wind')) state.wind = true;

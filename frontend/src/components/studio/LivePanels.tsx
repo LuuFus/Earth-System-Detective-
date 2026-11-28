@@ -13,11 +13,14 @@ import type { WarData } from '../../data/war';
 import { useI18n } from '../../i18n/I18n';
 import { useClock } from '../../hooks/useClock';
 import { useLiveText } from '../../i18n/live';
+import { useStudio } from '../../i18n/useStudio';
 import { useSmokeText } from '../../i18n/smoke';
 import type { Light, WeatherField } from '../../state/explore';
 import { ClockRow } from './ClockRow';
 import { Icon } from './Icon';
 import { WarLegend } from './Panels';
+import { WAR_KINDS } from '../../data/warEvents';
+import { WeaponCatalogButton } from './WeaponCatalog';
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
@@ -313,6 +316,12 @@ type UkraineProps = {
   blackout: boolean;
   onAqi: (on: boolean) => void;
   onRadiation: (on: boolean) => void;
+  refineries: boolean;
+  onRefineries: (on: boolean) => void;
+  attacks: boolean;
+  onAttacks: (on: boolean) => void;
+  /** How many war events are on the map (null while loading). */
+  attackCount: number | null;
   onFront: (on: boolean) => void;
   onWar: (on: boolean) => void;
   onLiveFires: (on: boolean) => void;
@@ -331,10 +340,36 @@ type UkraineProps = {
   warStatus: 'idle' | 'loading' | 'ready' | 'error';
 };
 
+/** The three kinds of war events, each with its mark, and how many are on the map. */
+export function WarLegendKinds({ count }: { count: number | null }) {
+  const t = useStudio().war;
+  return (
+    <div className="sub">
+      <ul className="war-kinds">
+        {(Object.keys(WAR_KINDS) as (keyof typeof WAR_KINDS)[]).map((k) => (
+          <li key={k}>
+            <span className="kind-badge" style={{ ['--hint' as string]: WAR_KINDS[k].color, width: 22, height: 22 }} aria-hidden="true">
+              <Icon name={WAR_KINDS[k].icon} size={12} />
+            </span>
+            {t.kinds[k]}
+          </li>
+        ))}
+      </ul>
+      <p className="note">
+        {t.layerNote}
+        {count !== null && ` ${t.count(count)}.`}
+      </p>
+      <WeaponCatalogButton />
+    </div>
+  );
+}
+
 export function UkrainePanel(p: UkraineProps) {
   const { lang } = useI18n();
   const t = useLiveText();
   const u = t.ukraine;
+  const ref = useStudio().refinery;
+  const war = useStudio().war;
   // The median of readings from the last hours only.
   const stations = (p.stations ?? []).filter((s) => Date.now() - Date.parse(s.time) < 3 * 3600_000);
   const median = stations.length ? [...stations].map((s) => s.aqi).sort((a, b) => a - b)[Math.floor(stations.length / 2)] : null;
@@ -399,6 +434,13 @@ export function UkrainePanel(p: UkraineProps) {
             </a>
           </div>
         )}
+      </section>
+
+      <section className="panel-sec">
+        <Switch checked={p.attacks} onChange={p.onAttacks} label={war.layer} />
+        {p.attacks && <WarLegendKinds count={p.attackCount} />}
+        <Switch checked={p.refineries} onChange={p.onRefineries} label={ref.layer} />
+        {p.refineries && <p className="note sub">{ref.layerNote}</p>}
       </section>
 
       <section className="panel-sec">

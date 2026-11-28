@@ -1,6 +1,6 @@
 // Big cities of the world for the Cities layer, the search and comparisons: Natural Earth's
 // populated places (public domain) with 100 000 people or more, every Ukrainian city it has and
-// every capital, built by data-pipeline/build_geo.py. Population is Natural Earth's estimate of
+// every capital, built by backend/geo/build_geo.py. Population is Natural Earth's estimate of
 // the whole urban area (POP_MAX), area its built-up area.
 
 import { distanceKm } from './nearby';
