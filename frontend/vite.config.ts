@@ -53,6 +53,9 @@ function liveData(): Plugin {
 export default defineConfig({
   // GitHub Pages serves the site from /<repository>/; the deploy workflow sets VITE_BASE.
   base: process.env.VITE_BASE ?? '/',
+  // The site's version for the service worker's data cache: the commit on GitHub (the hourly
+  // rebuilds of the same commit keep it), the build time elsewhere.
+  define: { __BUILD_ID__: JSON.stringify((process.env.GITHUB_SHA ?? Date.now().toString(36)).slice(0, 12)) },
   plugins: [react(), liveData()],
   server: {
     // Opens the browser at whatever port Vite ends up on (5173, or 5174 if 5173 is busy).

@@ -53,11 +53,54 @@ function worldviewUrl(lat: number, lon: number, date: string) {
   return `https://worldview.earthdata.nasa.gov/?v=${v}&t=${date}-T12:00:00Z&l=VIIRS_NOAA20_Thermal_Anomalies_375m_All,VIIRS_NOAA20_CorrectedReflectance_TrueColor`;
 }
 
-/** The plant from space, day by day: the day before the strike, then every day the fire was seen. */
+/** The same place at 30 m a pixel (NASA HLS), about 10 x 10 km: the plant's tanks and units show. */
+const HLS_BOX = { dLat: 0.045, dLon: 0.065 };
+function hlsUrl(lat: number, lon: number, date: string, sat: 'S30' | 'L30') {
+  const bbox = [lat - HLS_BOX.dLat, lon - HLS_BOX.dLon, lat + HLS_BOX.dLat, lon + HLS_BOX.dLon].map((v) => v.toFixed(4)).join(',');
+  return `https://wvs.earthdata.nasa.gov/api/v1/snapshot?REQUEST=GetSnapshot&TIME=${date}&BBOX=${bbox}&CRS=EPSG:4326&LAYERS=HLS_${sat}_Nadir_BRDF_Adjusted_Reflectance&FORMAT=image/jpeg&WIDTH=960&HEIGHT=660`;
+}
+
+/** Before and after the strike, one picture over the other: the slider moves the line between them. */
+function BeforeAfter({ lat, lon, views }: { lat: number; lon: number; views: NonNullable<Strike['views']> }) {
+  const { lang } = useI18n();
+  const t = useStudio().refinery;
+  const [cut, setCut] = useState(50);
+  const before = whenText({ from: views.before.date }, lang);
+  const after = whenText({ from: views.after.date }, lang);
+  return (
+    <figure className="ref-compare">
+      <div className="ref-compare__frame">
+        <img src={hlsUrl(lat, lon, views.before.date, views.before.sat)} alt={t.compareAlt(t.before, before)} width={960} height={660} loading="lazy" />
+        <img
+          className="ref-compare__after"
+          src={hlsUrl(lat, lon, views.after.date, views.after.sat)}
+          alt={t.compareAlt(t.after, after)}
+          width={960}
+          height={660}
+          loading="lazy"
+          style={{ clipPath: `inset(0 0 0 ${cut}%)` }}
+        />
+        <span className="ref-compare__line" style={{ left: `${cut}%` }} aria-hidden="true" />
+        <span className="ref-compare__tag ref-compare__tag--before">
+          {t.before} · {before}
+        </span>
+        <span className="ref-compare__tag ref-compare__tag--after">
+          {t.after} · {after}
+        </span>
+        <span className="ref-sat__plant" aria-hidden="true" />
+      </div>
+      <input className="ref-compare__range" type="range" min={0} max={100} value={cut} onChange={(e) => setCut(Number(e.target.value))} aria-label={t.compareRange} />
+      <figcaption className="legend__src">{t.compareNote}</figcaption>
+    </figure>
+  );
+}
+
+/** The plant from space, day by day: the day before the strike, then every day the fire was seen (or the strike's day and the next). */
 function SatelliteDays({ lat, lon, strike, days }: { lat: number; lon: number; strike: string; days: string[] }) {
   const { lang } = useI18n();
   const t = useStudio().refinery;
-  const list = [shift(strike, -1), ...days.filter((d) => d !== shift(strike, -1))];
+  const seen = days.length ? days : [strike, shift(strike, 1)];
+  const list = [shift(strike, -1), ...seen.filter((d) => d !== shift(strike, -1))];
   const [i, setI] = useState(Math.min(1, list.length - 1));
   // NOAA-20 first; Suomi NPP when NOAA-20 has no picture of that day.
   const [sat, setSat] = useState<Record<string, 'NOAA20' | 'SNPP' | 'none'>>({});
@@ -139,10 +182,17 @@ export function RefineryFire({ strike, lat, lon, onSmoke }: { strike: Strike; la
               {t.smokePlay}
             </button>
           )}
-          <h4>{t.satTitle}</h4>
-          <SatelliteDays lat={lat} lon={lon} strike={strike.date} days={days.map((d) => d.date)} />
         </>
       )}
+      {!days.length && <p className="note">{t.noFireSeen}</p>}
+      {strike.views && (
+        <>
+          <h4>{t.compareTitle}</h4>
+          <BeforeAfter lat={lat} lon={lon} views={strike.views} />
+        </>
+      )}
+      <h4>{t.satTitle}</h4>
+      <SatelliteDays lat={lat} lon={lon} strike={strike.date} days={days.map((d) => d.date)} />
       <h4>{t.airTitle}</h4>
       {air === 'loading' && <p className="note">…</p>}
       {air === 'error' && <p className="note">{t.airError}</p>}

@@ -2,6 +2,7 @@
 // small map of Ukraine with the places the account names: what was hit.
 
 import { useMemo, useState } from 'react';
+import { loadCities } from '../../data/cities';
 import { loadCountries } from '../../data/geo';
 import { useLoaded } from '../../hooks/useLoaded';
 import { useI18n } from '../../i18n/I18n';
@@ -81,18 +82,24 @@ const NEIGHBOUR_LABEL: Record<string, [number, number]> = {
   GE: [42.1, 43.6],
 };
 
-/** Ukraine's outline with the event's place, the places its account names, and its route if any. */
 /** Launch sites this close are drawn where they are; farther ones (Olenya, Vologda) at the map's edge, towards them. */
 const NEAR_LAUNCH: [number, number, number, number] = [41.5, 19.5, 56.5, 50.5];
 const UKRAINE_MIDDLE = { lat: 48.8, lon: 31.3 };
 
+/**
+ * Ukraine's outline with the event's place, the places its account names, where the missiles were
+ * launched from, its route if any, and the big towns around for bearings. Nothing (not even its
+ * title) when there is nothing to show.
+ */
 export function TargetMap({
+  title,
   main,
   targets,
   wide,
   route,
   launches = [],
 }: {
+  title: string;
   main: { lat: number; lon: number };
   targets: Target[];
   wide?: boolean;
@@ -102,6 +109,7 @@ export function TargetMap({
   const { lang } = useI18n();
   const t = useStudio().war;
   const countries = useLoaded(loadCountries);
+  const cities = useLoaded(loadCities);
   const ua = countries?.get('UA');
   const W = 640;
   const H = 420;
@@ -114,7 +122,8 @@ export function TargetMap({
   // Ukraine (and the route's stops abroad). A simple equirectangular view squeezed by the middle latitude.
   const nearLaunches = launches.filter((l) => l.lat >= NEAR_LAUNCH[0] && l.lon >= NEAR_LAUNCH[1] && l.lat <= NEAR_LAUNCH[2] && l.lon <= NEAR_LAUNCH[3]);
   const box = useMemo((): [number, number, number, number] => {
-    const pts = [...(wide ? [] : [main]), ...shown, ...(route?.stops ?? []), ...nearLaunches];
+    const viaPts = (route?.via ?? []).flatMap((v) => (v ?? []).map(([lat, lon]) => ({ lat, lon })));
+    const pts = [...(wide ? [] : [main]), ...shown, ...(route?.stops ?? []), ...viaPts, ...nearLaunches];
     // All of Ukraine, and the launch sites around it.
     const full: [number, number, number, number] = [
       Math.min(44.0, ...nearLaunches.map((l) => l.lat - 0.6)),
@@ -129,8 +138,9 @@ export function TargetMap({
     if (!route && (e0 - w0 > 8 || n0 - s0 > 5)) return full;
     const cy = (s0 + n0) / 2;
     const cx = (w0 + e0) / 2;
-    const dy = Math.max((n0 - s0) * (route ? 0.68 : 0.8), 1.2);
-    const dx = Math.max((e0 - w0) * (route ? 0.75 : 0.8), 1.8);
+    // One place alone gets a region around it, with its towns for bearings.
+    const dy = Math.max((n0 - s0) * (route ? 0.68 : 0.8), 1.7);
+    const dx = Math.max((e0 - w0) * (route ? 0.75 : 0.8), 2.6);
     return [cy - dy, cx - dx, cy + dy, cx + dx];
     // Recomputed when the places change, not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -187,6 +197,33 @@ export function TargetMap({
     // The projection follows the box.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [countries, lang, s, w, n, e]);
+  // The town of the event's place (within 30 km), named by the mark; and the biggest towns in view
+  // as faint references when the account names few places.
+  const mainTown = useMemo(() => {
+    if (!cities || wide || route) return null;
+    let best: { name: string; d: number } | null = null;
+    for (const c of cities) {
+      const d = Math.hypot(c.lat - main.lat, (c.lon - main.lon) * Math.cos((main.lat * Math.PI) / 180)) * 111;
+      if (d < 30 && (!best || d < best.d)) best = { name: c[lang], d };
+    }
+    // A village or the outskirts: the town with how far it is, so it does not read as the town itself.
+    if (!best) return null;
+    return best.d > 4 ? `${best.name} · ${Math.round(best.d)} ${lang === 'uk' ? 'км' : 'km'}` : best.name;
+  }, [cities, wide, route, main.lat, main.lon, lang]);
+  const refs = useMemo(() => {
+    if (!cities || route || shown.length >= 5) return [];
+    const marks = [...(wide ? [] : [main]), ...shown];
+    const out: { name: string; lat: number; lon: number }[] = [];
+    for (const c of cities) {
+      if (c.code !== 'UA' || c.lat < vs + 0.25 || c.lat > vn - 0.25 || c.lon < vw + 0.4 || c.lon > ve - 0.4) continue;
+      if (marks.some((p) => Math.abs(p.lat - c.lat) < 0.2 && Math.abs(p.lon - c.lon) < 0.3)) continue;
+      out.push({ name: c[lang], lat: c.lat, lon: c.lon });
+      if (out.length >= 6) break;
+    }
+    return out;
+    // The view and the places decide; recomputed with them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cities, route, shown.length, wide, main.lat, main.lon, lang, s, w, n, e]);
   if (!shown.length && wide && !route && !launches.length) return null;
   // Every dot is an obstacle; a name tries six places around its dot and is left off when none is
   // free (the dot stays, its name in a tooltip). Route stops are placed first, then the most named places.
@@ -195,6 +232,7 @@ export function TargetMap({
     ...(wide ? [] : [[x(main.lon) - 12, y(main.lat) - 12, x(main.lon) + 12, y(main.lat) + 12] as Box]),
     ...shown.map((p) => [x(p.lon) - 6, y(p.lat) - 6, x(p.lon) + 6, y(p.lat) + 6] as Box),
     ...(route?.stops ?? []).map((p) => [x(p.lon) - 10, y(p.lat) - 10, x(p.lon) + 10, y(p.lat) + 10] as Box),
+    ...refs.map((p) => [x(p.lon) - 3, y(p.lat) - 3, x(p.lon) + 3, y(p.lat) + 3] as Box),
   ];
   const place = (name: string, px: number, py: number, gap: number) => {
     const lw = name.length * 7.4 + 4;
@@ -217,10 +255,16 @@ export function TargetMap({
     }
     return null;
   };
-  // Arrows from where the missiles and drones were launched towards the place hit (or the middle of
-  // the places a wave hit): a sketch of directions, not of tracks. A site off the map starts at its edge.
-  const aimAt = !wide ? main : shown.length ? { lat: shown.reduce((a, p) => a + p.lat, 0) / shown.length, lon: shown.reduce((a, p) => a + p.lon, 0) / shown.length } : UKRAINE_MIDDLE;
+  // Arrows from where the missiles and drones were launched towards the place hit (for a wave, the
+  // place of the account nearest to the site): a sketch of directions, not of tracks. A site off the
+  // map starts at its edge.
+  const aimFor = (l: WarLaunch) => {
+    if (!wide) return main;
+    if (!shown.length) return UKRAINE_MIDDLE;
+    return shown.reduce((a, p) => (Math.hypot(p.lat - l.lat, p.lon - l.lon) < Math.hypot(a.lat - l.lat, a.lon - l.lon) ? p : a), shown[0]);
+  };
   const arrows = launches.map((l) => {
+    const aimAt = aimFor(l);
     const [ax, ay] = [x(aimAt.lon), y(aimAt.lat)];
     let [sx, sy] = [x(l.lon), y(l.lat)];
     const m = 16;
@@ -241,10 +285,24 @@ export function TargetMap({
   });
   for (const a of arrows) taken.push([a.sx - 7, a.sy - 7, a.sx + 7, a.sy + 7]);
   const stopLabels = (route?.stops ?? []).map((p, i) => place(`${i + 1}. ${p.name[lang]}`, x(p.lon), y(p.lat), 12));
+  const mainLabel = mainTown ? place(mainTown, x(main.lon), y(main.lat), 14) : null;
   const launchLabels = arrows.map((a) => place(a.l.name[lang], a.sx, a.sy, 9));
   const labels = shown.map((p) => place(p.name[lang], x(p.lon), y(p.lat), 8));
-  const leg = (a: { lat: number; lon: number }, b: { lat: number; lon: number }, mode: 'bus' | 'plane') => {
+  const refLabels = refs.map((p) => place(p.name, x(p.lon), y(p.lat), 5));
+  const leg = (a: { lat: number; lon: number }, b: { lat: number; lon: number }, mode: 'bus' | 'plane', via?: [number, number][] | null) => {
     const [x1, y1, x2, y2] = [x(a.lon), y(a.lat), x(b.lon), y(b.lat)];
+    if (via?.length) {
+      // A smooth way through the given points (Catmull-Rom as cubic Béziers).
+      const p = [[x1, y1], ...via.map(([lat, lon]) => [x(lon), y(lat)]), [x2, y2]];
+      let d = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`;
+      for (let i = 0; i < p.length - 1; i++) {
+        const [p0, p1, p2, p3] = [p[Math.max(0, i - 1)], p[i], p[i + 1], p[Math.min(p.length - 1, i + 2)]];
+        const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+        const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+        d += `C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+      }
+      return d;
+    }
     if (mode === 'bus') return `M${x1.toFixed(1)},${y1.toFixed(1)}L${x2.toFixed(1)},${y2.toFixed(1)}`;
     // A flight: an arc bowed to the right of its way.
     const mx = (x1 + x2) / 2 + (y2 - y1) * 0.35;
@@ -252,96 +310,114 @@ export function TargetMap({
     return `M${x1.toFixed(1)},${y1.toFixed(1)}Q${mx.toFixed(1)},${my.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
   };
   return (
-    <figure className="target-map">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t.mapLabel}>
-        {neighbours.map((c) => (
-          <path key={c.code} d={c.d} className="target-map__neighbour" fillRule="evenodd" />
-        ))}
-        <path d={outline} className="target-map__land" fillRule="evenodd" />
-        {neighbours.map(
-          (c) =>
-            c.at && (
-              <text key={`${c.code}-name`} x={c.at[0]} y={c.at[1]} className="target-map__country" textAnchor="middle">
-                {c.name}
+    <section>
+      <h2>{title}</h2>
+      <figure className="target-map">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t.mapLabel}>
+          {neighbours.map((c) => (
+            <path key={c.code} d={c.d} className="target-map__neighbour" fillRule="evenodd" />
+          ))}
+          <path d={outline} className="target-map__land" fillRule="evenodd" />
+          {neighbours.map(
+            (c) =>
+              c.at && (
+                <text key={`${c.code}-name`} x={c.at[0]} y={c.at[1]} className="target-map__country" textAnchor="middle">
+                  {c.name}
+                </text>
+              ),
+          )}
+          <defs>
+            <marker id="target-map-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0L10,5L0,10z" className="target-map__head" />
+            </marker>
+          </defs>
+          {arrows.map((a) => (
+            <g key={a.l.name.en} className={`target-map__launch${a.far ? ' target-map__launch--far' : ''}`}>
+              <line x1={a.sx} y1={a.sy} x2={a.ex} y2={a.ey} markerEnd="url(#target-map-head)" />
+              <rect x={a.sx - 5} y={a.sy - 5} width={10} height={10} transform={`rotate(45 ${a.sx} ${a.sy})`}>
+                <title>{a.l.name[lang]}</title>
+              </rect>
+            </g>
+          ))}
+          {arrows.map(
+            (a, i) =>
+              launchLabels[i] && (
+                <text key={`${a.l.name.en}-name`} className="target-map__launch-name" x={launchLabels[i]!.x} y={launchLabels[i]!.y}>
+                  {a.l.name[lang]}
+                </text>
+              ),
+          )}
+          {refs.map((p, i) => (
+            <g key={`ref-${p.name}`} className="target-map__ref">
+              <circle cx={x(p.lon)} cy={y(p.lat)} r={2.5} />
+              {refLabels[i] && (
+                <text x={refLabels[i]!.x} y={refLabels[i]!.y}>
+                  {p.name}
+                </text>
+              )}
+            </g>
+          ))}
+          {route?.legs.map((mode, i) => (
+            <path key={i} d={leg(route.stops[i], route.stops[i + 1], mode, route.via?.[i])} className={`target-map__leg target-map__leg--${mode}`} />
+          ))}
+          {shown.map((p, i) => (
+            <g key={`${p.name.en}-${i}`} className="target-map__place">
+              <circle cx={x(p.lon)} cy={y(p.lat)} r={5}>
+                <title>{p.name[lang]}</title>
+              </circle>
+              {labels[i] && (
+                <text x={labels[i]!.x} y={labels[i]!.y}>
+                  {p.name[lang]}
+                </text>
+              )}
+            </g>
+          ))}
+          {!wide && !route && (
+            <g className="target-map__main">
+              <circle cx={x(main.lon)} cy={y(main.lat)} r={11} />
+              <circle cx={x(main.lon)} cy={y(main.lat)} r={4} />
+              {mainLabel && (
+                <text className="target-map__main-name" x={mainLabel.x} y={mainLabel.y}>
+                  {mainTown}
+                </text>
+              )}
+            </g>
+          )}
+          {route?.stops.map((p, i) => (
+            <g key={`stop-${i}`} className="target-map__stop">
+              <circle cx={x(p.lon)} cy={y(p.lat)} r={9} />
+              <text className="target-map__stop-n" x={x(p.lon)} y={y(p.lat) + 4} textAnchor="middle">
+                {i + 1}
               </text>
-            ),
-        )}
-        <defs>
-          <marker id="target-map-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M0,0L10,5L0,10z" className="target-map__head" />
-          </marker>
-        </defs>
-        {arrows.map((a) => (
-          <g key={a.l.name.en} className={`target-map__launch${a.far ? ' target-map__launch--far' : ''}`}>
-            <line x1={a.sx} y1={a.sy} x2={a.ex} y2={a.ey} markerEnd="url(#target-map-head)" />
-            <rect x={a.sx - 5} y={a.sy - 5} width={10} height={10} transform={`rotate(45 ${a.sx} ${a.sy})`}>
-              <title>{a.l.name[lang]}</title>
-            </rect>
-          </g>
-        ))}
-        {arrows.map(
-          (a, i) =>
-            launchLabels[i] && (
-              <text key={`${a.l.name.en}-name`} className="target-map__launch-name" x={launchLabels[i]!.x} y={launchLabels[i]!.y}>
-                {a.l.name[lang]}
-              </text>
-            ),
-        )}
-        {route?.legs.map((mode, i) => (
-          <path key={i} d={leg(route.stops[i], route.stops[i + 1], mode)} className={`target-map__leg target-map__leg--${mode}`} />
-        ))}
-        {shown.map((p, i) => (
-          <g key={`${p.name.en}-${i}`} className="target-map__place">
-            <circle cx={x(p.lon)} cy={y(p.lat)} r={5}>
-              <title>{p.name[lang]}</title>
-            </circle>
-            {labels[i] && (
-              <text x={labels[i]!.x} y={labels[i]!.y}>
-                {p.name[lang]}
-              </text>
-            )}
-          </g>
-        ))}
-        {!wide && !route && (
-          <g className="target-map__main">
-            <circle cx={x(main.lon)} cy={y(main.lat)} r={11} />
-            <circle cx={x(main.lon)} cy={y(main.lat)} r={4} />
-          </g>
-        )}
-        {route?.stops.map((p, i) => (
-          <g key={`stop-${i}`} className="target-map__stop">
-            <circle cx={x(p.lon)} cy={y(p.lat)} r={9} />
-            <text className="target-map__stop-n" x={x(p.lon)} y={y(p.lat) + 4} textAnchor="middle">
-              {i + 1}
-            </text>
-            {stopLabels[i] && (
-              <text x={stopLabels[i]!.x} y={stopLabels[i]!.y}>
-                {p.name[lang]}
-              </text>
-            )}
-          </g>
-        ))}
-      </svg>
-      <figcaption className="legend__src">
-        {route ? (
-          <>
-            {t.routeNote} {route.sources[0]?.work}:{' '}
-            {route.sources.map((src, i) => (
-              <span key={src.url}>
-                {i > 0 && ', '}
-                <a href={src.url} target="_blank" rel="noreferrer" title={src.title}>
-                  {src.title}
-                </a>
-              </span>
-            ))}
-          </>
-        ) : (
-          <>
-            {shown.length ? t.mapNote : t.mapOnly}
-            {arrows.length > 0 && ` ${t.launchNote}`}
-          </>
-        )}
-      </figcaption>
-    </figure>
+              {stopLabels[i] && (
+                <text x={stopLabels[i]!.x} y={stopLabels[i]!.y}>
+                  {p.name[lang]}
+                </text>
+              )}
+            </g>
+          ))}
+        </svg>
+        <figcaption className="legend__src">
+          {route ? (
+            <>
+              {t.routeNote} {route.sources[0]?.work}:{' '}
+              {route.sources.map((src, i) => (
+                <span key={src.url}>
+                  {i > 0 && ', '}
+                  <a href={src.url} target="_blank" rel="noreferrer" title={src.title}>
+                    {src.title}
+                  </a>
+                </span>
+              ))}
+            </>
+          ) : (
+            <>
+              {shown.length ? t.mapNote : t.mapOnly}
+              {arrows.length > 0 && ` ${t.launchNote}`}
+            </>
+          )}
+        </figcaption>
+      </figure>
+    </section>
   );
 }

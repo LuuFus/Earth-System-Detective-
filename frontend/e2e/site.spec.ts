@@ -76,9 +76,14 @@ test('analysis: measured numbers, nothing made up past the data, the globe follo
 
 test('map of Ukraine: only the occupied territories at first; the air quality bubbles are drawn when asked for', async ({ page }) => {
   const errors = collectErrors(page);
+  // The fires (1–2 MB) are not downloaded until their layer is switched on.
+  const fireRequests: string[] = [];
+  page.on('request', (r) => r.url().includes('fires.bin') && fireRequests.push(r.url()));
   await page.goto('/map?mode=ukraine');
   const sw = (name: string) => page.locator('.wm-ua .switch', { hasText: name }).locator('input');
   await expect(sw('Окуповані території')).toBeChecked();
+  await page.waitForTimeout(1500);
+  expect(fireRequests).toEqual([]);
   for (const off of ['Якість повітря', 'Пожежі за 48 годин', 'Удари з пожежами', 'Радіаційний фон']) await expect(sw(off)).not.toBeChecked();
   await page.locator('.wm-ua .switch', { hasText: 'Якість повітря' }).click();
   const stations = page.locator('.weather-map__stations');
@@ -170,6 +175,12 @@ test('my city: the page loads, the city can be pinned and shows on the home page
   await expect(page.getByRole('heading', { level: 1, name: 'Черкаси' })).toBeVisible();
   await expect(page.locator('.city-advice__item').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.city-now__temp')).toBeVisible();
+  // The cards stand in the page's grid, not on top of one another (the map's city card has its own class).
+  const now = (await page.locator('.city-now').boundingBox())!;
+  const advice = (await page.locator('.city-advice').boundingBox())!;
+  const air = (await page.locator('.city-air').boundingBox())!;
+  expect(now.x === advice.x && now.y === advice.y).toBe(false);
+  expect(air.y).toBeGreaterThanOrEqual(now.y + now.height - 1);
   await page.getByRole('button', { name: 'Закріпити' }).click();
   await page.goto('/');
   await expect(page.locator('.hero__city')).toContainText('Черкаси');
@@ -348,6 +359,12 @@ test('a refinery strike: the days the plant burned, from the satellite', async (
   // The plant from space on each day it burned (NASA Worldview), the day before first.
   await expect(card.locator('.ref-sat__days button').first()).toHaveText('Напередодні');
   await expect(card.locator('.ref-sat img')).toHaveAttribute('src', /wvs\.earthdata\.nasa\.gov/);
+  // A strike the satellite saw no fire for still has its pictures, and the plant before and after at 30 m.
+  await card.getByRole('button', { name: 'Знімки й повітря' }).first().click();
+  await expect(card.locator('.ref-fire')).toContainText('не бачив вогню');
+  await expect(card.locator('.ref-compare img')).toHaveCount(2);
+  await expect(card.locator('.ref-compare img').first()).toHaveAttribute('src', /HLS_(S30|L30)/);
+  await card.getByRole('button', { name: 'Переглянути вогонь' }).first().click();
   // And its smoke with the wind of those days.
   await card.getByRole('button', { name: /Показати дим на мапі/ }).first().click();
   const player = page.locator('.smoke-player');
@@ -373,6 +390,13 @@ test('an event map: where the missiles were launched from, and the Oleshky evacu
   await expect(full.locator('.target-map__launch')).toHaveCount(4);
   await expect(full.locator('.target-map__launch-name', { hasText: 'Курська обл.' })).toBeVisible();
   await expect(full.locator('.target-map figcaption')).toContainText('Червоні стрілки');
+  // The way back is in the bar over the text and again at its end.
+  await expect(full.locator('.event-full__bar .event-full__back')).toBeVisible();
+  await expect(full.locator('.event-full__back--end')).toHaveCount(1);
+  await full.locator('.event-full__back--end').click();
+  await expect(full).toHaveCount(0);
+  await mark.dispatchEvent('click');
+  await page.locator('.war-card').getByRole('button', { name: /Детальніше/ }).click();
   await page.keyboard.press('Escape');
   await expect(full).toHaveCount(0);
   // Oleshky: the route out, stop by stop, after Radio Svoboda.
@@ -384,8 +408,60 @@ test('an event map: where the missiles were launched from, and the Oleshky evacu
   await expect(full.getByRole('heading', { name: 'Маршрут' })).toBeVisible();
   await expect(full.locator('.target-map__stop')).toHaveCount(5);
   await expect(full.locator('.target-map__leg--plane')).toHaveCount(1);
+  // The flight goes round Ukraine's closed sky, through points over Russia: a curve, not one arc.
+  await expect(full.locator('.target-map__leg--plane')).toHaveAttribute('d', /C.*C.*C/);
   await expect(full.locator('.target-map figcaption')).toContainText('Радіо Свобода');
   await expect(full.locator('.target-map__country', { hasText: 'Білорусь' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('strikes of 2026 told only in Ukrainian Wikipedia: on the map, with their account and the town named', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/explore?on=att&cam=48.00,35.00,1.45');
+  const mark = page.locator('.globe__hint[aria-label^="Удар по торговельному центру в Кривому Розі"]');
+  await expect(mark).toBeVisible({ timeout: 20_000 });
+  await mark.dispatchEvent('click');
+  const card = page.locator('.war-card');
+  await expect(card).toContainText('Сонячна галерея');
+  await card.getByRole('button', { name: /Детальніше/ }).click();
+  const full = page.locator('.event-full');
+  await expect(full.locator('.war-story p').first()).toBeVisible();
+  // The place is named on its map, with towns around for bearings.
+  await expect(full.locator('.target-map__main-name')).toContainText('Кривий Ріг');
+  expect(errors).toEqual([]);
+});
+
+test("Russia's economy: the fuel crisis and the sanctions, and their numbers", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/map?mode=ukraine');
+  await page.locator('.wm-ua .switch', { hasText: 'Удари по НПЗ' }).click();
+  await page.getByRole('button', { name: /Економіка Росії/ }).click();
+  const full = page.locator('.event-full');
+  await expect(full.getByRole('heading', { name: /Паливна криза/ })).toBeVisible();
+  await expect(full.locator('.econ__chart')).toHaveCount(3);
+  // The value under the pointer: the last year of GDP growth.
+  const chart = full.locator('.econ__chart').first();
+  await chart.scrollIntoViewIfNeeded();
+  const box = (await chart.locator('svg').boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.92, box.y + box.height / 2);
+  await expect(chart.locator('.econ__tip')).toContainText('2025');
+  await chart.locator('.econ__table summary').click();
+  await expect(chart.locator('.econ__table td').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('the newest weapons in the strikes, and one card at a time', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/explore?on=att,ref&cam=50.80,33.40,1.35');
+  const mark = page.locator('.globe__hint[aria-label^="Удар «Герань-5» по станції Кролевець"]');
+  await expect(mark).toBeAttached({ timeout: 20_000 });
+  await mark.dispatchEvent('click');
+  const card = page.locator('.war-card');
+  await expect(card.locator('.weapon__name', { hasText: 'Герань-5' })).toBeVisible();
+  // A refinery clicked next: the strike's card closes, the plant's opens in its place.
+  await page.locator('.globe__hint[aria-label^="Кременчуцький НПЗ"]').dispatchEvent('click');
+  await expect(page.locator('.refinery-card')).toBeVisible();
+  await expect(card).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

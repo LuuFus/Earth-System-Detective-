@@ -49,6 +49,11 @@ NOT_A_PLACE_TYPE = {"event", "adm1st", "adm2nd", "adm3rd", "country", "region", 
 COUNTRIES = ROOT / "frontend" / "public" / "data" / "geo" / "countries.json"
 
 
+def in_crimea(lat: float, lon: float) -> bool:
+    """Roughly the peninsula and the Arabat spit, south of the Perekop isthmus."""
+    return lat < 46.2 and 32.4 < lon < 36.7 and not (lat > 45.98 and lon < 33.55)
+
+
 def ukraine_rings() -> list[list[float]]:
     """Ukraine's outline (Natural Earth, Ukraine's view: Crimea included), as flat lon/lat rings."""
     data = json.loads(COUNTRIES.read_text(encoding="utf-8"))
@@ -114,9 +119,9 @@ LAUNCH_SITES: list[tuple[str, dict, float, float]] = [
     (r"Курськ|Курщин|Kursk", {"uk": "Курська обл.", "en": "Kursk Oblast"}, 51.73, 36.19),
     (r"Брянськ|Брянщин|Bryansk", {"uk": "Брянська обл.", "en": "Bryansk Oblast"}, 53.25, 34.37),
     (r"Бєлгород|Белгород|Belgorod", {"uk": "Бєлгородська обл.", "en": "Belgorod Oblast"}, 50.6, 36.59),
-    (r"Орла\b|Орловськ|Oryol|Orel\b", {"uk": "Орловська обл.", "en": "Oryol Oblast"}, 52.97, 36.07),
+    (r"Орел\b|Орла\b|Орловськ|Oryol|Orel\b", {"uk": "Орловська обл.", "en": "Oryol Oblast"}, 52.97, 36.07),
     (r"Воронеж|Voronezh|Лиск|Liski", {"uk": "Воронезька обл.", "en": "Voronezh Oblast"}, 51.67, 39.18),
-    (r"Ліпецьк|Lipetsk", {"uk": "Ліпецька обл.", "en": "Lipetsk Oblast"}, 52.6, 39.57),
+    (r"Ліпецьк|Липецьк|Lipetsk", {"uk": "Ліпецька обл.", "en": "Lipetsk Oblast"}, 52.6, 39.57),
     (r"Ростов|Rostov|Міллерово|Millerovo|Таганрог|Taganrog", {"uk": "Ростовська обл.", "en": "Rostov Oblast"}, 47.9, 40.1),
     (r"Приморсько-Ахтарськ|Primorsko-Akhtarsk|Єйськ|Yeysk|Краснодар|Krasnodar|Кубан|Kuban", {"uk": "Краснодарський край", "en": "Krasnodar Krai"}, 46.05, 38.17),
     (r"Новоросійськ|Novorossiysk", {"uk": "Новоросійськ", "en": "Novorossiysk"}, 44.72, 37.77),
@@ -140,7 +145,10 @@ LAUNCH_SITES: list[tuple[str, dict, float, float]] = [
     (r"Навл|Navlya", {"uk": "Навля (Брянська обл.)", "en": "Navlya (Bryansk Oblast)"}, 52.83, 34.5),
     (r"Білорус|Belarus", {"uk": "Білорусь", "en": "Belarus"}, 52.1, 29.0),
 ]
-LAUNCH_VERB = re.compile(r"launch|fired|took off|from the (?:direction|area|territory|waters)|запущ|випущ|запуск|пуск|злет|зліт|атакува|з напрямку|з району|з акваторії|з території", re.I)
+LAUNCH_VERB = re.compile(
+    r"launch|fired|took off|from the (?:direction|area|territory|waters)|запущ|випущ|запуск|пуск|злет|зліт|атакува|застосува|напрямк|район|з акваторії|з території|повітряного простору",
+    re.I,
+)
 
 
 def launch_sites(texts: list[str]) -> list[dict]:
@@ -151,7 +159,7 @@ def launch_sites(texts: list[str]) -> list[dict]:
             if not LAUNCH_VERB.search(sentence) or NOT_THIS_ATTACK.search(sentence):
                 continue
             for rx, name, lat, lon in LAUNCH_SITES:
-                if not re.search(r"(?:\b[зЗ]|\bіз|\bfrom)\b[^.;:]{0,40}?(?:" + rx + ")", sentence, re.I):
+                if not re.search(r"(?:\b[зЗ]|\bіз|\bfrom)\b[^.;]{0,100}?(?:" + rx + ")", sentence, re.I):
                     continue
                 site = found.setdefault(name["en"], {"name": name, "lat": lat, "lon": lon, "weapons": []})
                 for k in STRIKE_WEAPONS:
@@ -258,6 +266,8 @@ def targets(wikitext: str, event: dict, lang: str = "en") -> list[dict]:
                 continue
             if not (BOX[0] <= c["lat"] <= BOX[1] and BOX[2] <= c["lon"] <= BOX[3]) or not in_ukraine(c["lat"], c["lon"]):
                 continue
+            if event["kind"] in ("mass", "strike") and in_crimea(c["lat"], c["lon"]):
+                continue
             found.append({"name": {"en": re.sub(r",.*$", "", en), "uk": re.sub(r"\s*\(.*\)$", "", re.sub(r",.*$", "", uk))}, "lat": round(c["lat"], 4), "lon": round(c["lon"], 4), "n": counts[back.get(own, own)]})
     found.sort(key=lambda x: -x["n"])
     return [{k: v for k, v in t.items() if k != "n"} for t in found[:15]]
@@ -292,7 +302,7 @@ def main() -> None:
     missing_uk = []
     added: dict[str, list[str]] = {}
     for e in events:
-        en_title = article_title(e["wiki"]["en"]) if "/wiki/" in e["wiki"]["en"] else ""
+        en_title = article_title(e["wiki"]["en"]) if "en.wikipedia.org/wiki/" in e["wiki"]["en"] else ""
         uk_title = article_title(e["wiki"].get("uk", ""))
         wikitext = ""
         lead_image = None
@@ -306,6 +316,9 @@ def main() -> None:
         en_sections = sections("en", en_title)
         uk_sections = sections("uk", uk_title)
         translated = False
+        # A strike told in one paragraph of a town's or a station's article: only that paragraph.
+        if e.get("paragraphOf"):
+            en_sections, uk_sections, wikitext, lead_image = [], [{"title": "", "text": e["text"]["uk"]}], "", None
         if not uk_sections and e["id"] in translations:
             uk_sections = translations[e["id"]]["sections"]
             translated = True
@@ -313,7 +326,7 @@ def main() -> None:
             missing_uk.append(e["id"])
         # What the whole story says was used, after what the infobox and the lead named, and where from.
         launches: list[dict] = []
-        if e["kind"] in ("mass", "strike"):
+        if e["kind"] in ("mass", "strike") and not e.get("paragraphOf"):
             stories = [story_text("uk", uk_title), story_text("en", en_title)]
             launches = launch_sites(stories + [" ".join(sec["text"] for sec in uk_sections)] if translated else stories)
             told = weapons_in(stories[0]) + weapons_in(stories[1])
@@ -327,7 +340,7 @@ def main() -> None:
             "id": e["id"],
             "sections": {"uk": uk_sections, "en": en_sections},
             **({"translated": True} if translated else {}),
-            "photos": photos([("en", en_title), ("uk", uk_title)], lead_image) if en_title or uk_title else [],
+            "photos": photos([("en", en_title), ("uk", uk_title)], lead_image) if (en_title or uk_title) and not e.get("paragraphOf") else [],
             "targets": targets(wikitext, e, wiki_lang) if wikitext else [],
             **({"launches": launches} if launches else {}),
             "sources": list({s["url"]: s for s in (sources(wikitext) if wikitext else []) + e.get("sources", [])}.values())[:12],

@@ -48,14 +48,14 @@ export function CityCard({ place, manifest, onCompare, onWeather, onClose }: Pro
   const km = (m: Measure | undefined) => Math.round(m?.km ?? 0);
 
   return (
-    <section className="city-card" aria-label={place.name[lang]}>
-      <header className="city-card__head">
+    <section className="place-card" aria-label={place.name[lang]}>
+      <header className="place-card__head">
         <div>
-          <p className="city-card__kind">
+          <p className="place-card__kind">
             {place.capital ? t.capital : t.kind}
             {country && ` · ${country}`}
           </p>
-          <h2 className="city-card__title">{place.name[lang]}</h2>
+          <h2 className="place-card__title">{place.name[lang]}</h2>
           <OccupationBadge lat={place.lat} lon={place.lon} />
         </div>
         <button type="button" className="icon-btn icon-btn--bare" aria-label={t.close} onClick={onClose}>
@@ -63,7 +63,7 @@ export function CityCard({ place, manifest, onCompare, onWeather, onClose }: Pro
         </button>
       </header>
       {place.pop ? (
-        <dl className="city-card__facts">
+        <dl className="place-card__facts">
           <div>
             <dt>{t.pop}</dt>
             <dd>{popShort(place.pop, lang)}</dd>
@@ -84,15 +84,15 @@ export function CityCard({ place, manifest, onCompare, onWeather, onClose }: Pro
           ) : null}
         </dl>
       ) : null}
-      <div className="city-card__now">
-        <p className="city-card__sub">{t.now}</p>
+      <div className="place-card__now">
+        <p className="place-card__sub">{t.now}</p>
         <ul>
           {here.aqi && <li>{t.air(Math.round(here.aqi.value), km(here.aqi))}</li>}
           {here.rad && <li>{t.rad(radLabel(here.rad.value, lang), km(here.rad))}</li>}
           {here.fires && <li>{t.fires(here.fires.value)}</li>}
         </ul>
       </div>
-      <div className="city-card__actions">
+      <div className="place-card__actions">
         <button type="button" className="chip-btn" onClick={() => onCompare('A')}>
           <span className="place-cmp__slot place-cmp__slot--a">A</span>
           {t.compareA}

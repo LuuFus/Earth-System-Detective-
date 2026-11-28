@@ -127,6 +127,37 @@ def inner_lines(features: list, skip: set | None = None, tolerance: float = 0.00
     return out, shared
 
 
+def join_pieces(pieces: list[list[tuple]]) -> list[list[tuple]]:
+    """Lines that meet end to end become one line (greedy, both directions)."""
+    pieces = [p for p in pieces if len(p) >= 2]
+    ends: dict[tuple, list[int]] = {}
+    for i, p in enumerate(pieces):
+        ends.setdefault(p[0], []).append(i)
+        ends.setdefault(p[-1], []).append(i)
+    used = [False] * len(pieces)
+
+    def take(at: tuple) -> list[tuple] | None:
+        for j in ends.get(at, []):
+            if not used[j]:
+                used[j] = True
+                q = pieces[j]
+                return q if q[0] == at else q[::-1]
+        return None
+
+    out = []
+    for i, p in enumerate(pieces):
+        if used[i]:
+            continue
+        used[i] = True
+        line = list(p)
+        while (nxt := take(line[-1])) is not None:
+            line.extend(nxt[1:])
+        while (prev := take(line[0])) is not None:
+            line[:0] = prev[::-1][:-1]
+        out.append(line)
+    return out
+
+
 def flat(points: list, digits: int = 3) -> list:
     """[[lon, lat], ...] -> [lon, lat, lon, lat, ...]: 0.001 degree (about 100 m) for raions."""
     out: list = []
@@ -157,6 +188,7 @@ def main() -> None:
     print("World: admin-1 lines (Natural Earth 10m)")
     ne = json.loads(download(NE_LINES, CACHE / "ne_10m_admin_1_states_provinces_lines.geojson").read_text(encoding="utf-8"))
     world = []
+    pieces: list[list[tuple]] = []
     for f in ne["features"]:
         props = {k.lower(): v for k, v in f["properties"].items()}
         if props.get("adm0_a3") == "UKR" or props.get("adm0_name") == "Ukraine":
@@ -165,10 +197,13 @@ def main() -> None:
         if not g:
             continue
         parts = [g["coordinates"]] if g["type"] == "LineString" else g["coordinates"]
-        for part in parts:
-            pts = simplify([tuple(q[:2]) for q in part], 0.012)
-            if len(pts) >= 2:
-                world.append(flat(pts, 2))
+        pieces.extend([(round(q[0], 3), round(q[1], 3)) for q in part] for part in parts)
+    # Natural Earth cuts the lines into many short pieces (most of them two points): joined end to
+    # end first, then simplified, they make a file a third of the size with the same borders.
+    for line in join_pieces(pieces):
+        pts = simplify(line, 0.012)
+        if len(set(pts)) >= 2:
+            world.append(flat(pts, 2))
     write("admin1.json", {"source": "Natural Earth admin-1 lines 1:10m (public domain); Ukraine: OCHA COD-AB oblasts (CC BY-IGO)", "lines": world + oblast_lines})
     write("raions-ua.json", {"source": "OCHA COD-AB, Ukraine ADM2 raions (CC BY-IGO), via the Humanitarian Data Exchange", "lines": raion_lines})
 

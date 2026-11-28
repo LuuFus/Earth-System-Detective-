@@ -33,6 +33,8 @@ export type WarEvent = {
   text: Partial<Text>;
   /** The Ukrainian title and text are a translation (no Ukrainian article). */
   translated?: boolean;
+  /** Told only in Ukrainian Wikipedia: the English text is a translation of its lead. */
+  ukOnly?: boolean;
   sources?: WarSource[];
   photo?: WarPhoto;
   wiki: { en: string; uk?: string };
@@ -40,7 +42,13 @@ export type WarEvent = {
   route?: WarRoute;
 };
 
-export type WarRoute = { sources: WarSource[]; stops: { name: Text; lat: number; lon: number }[]; legs: ('bus' | 'plane')[] };
+export type WarRoute = {
+  sources: WarSource[];
+  stops: { name: Text; lat: number; lon: number }[];
+  legs: ('bus' | 'plane')[];
+  /** Points a leg goes through, [lat, lon] (a flight around a closed sky), or null for a straight leg. */
+  via?: ([number, number][] | null)[];
+};
 
 export type WarEvents = { source: string; built: string; events: WarEvent[] };
 

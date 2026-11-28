@@ -23,6 +23,10 @@ python backend/live/build_live.py
 python backend/war/build_war_events.py
 ```
 
+Порядок для ударів і НПЗ: `build_war_events.py` → `build_war_details.py` (доповнює зброю й місця в
+`war-events.json`); `build_refineries.py` → `build_refinery_texts.py` і `build_refinery_views.py`
+(дописують тексти та знімки «до і після» в `refineries.json`).
+
 Ключі (не потрапляють у git, див. `.env.example`): `backend/.env` — токен NASA Earthdata для NO₂ і MODIS;
 `backend/token.env` (рядок `FIRMS_MAP_KEY=...`) — ключ FIRMS для перевірки ударів по НПЗ після річних архівів.
 

@@ -30,6 +30,7 @@ export function RefineryCard({ refinery, data, onClose, onSmoke }: { refinery: R
   const ua = refinery.country === 'UA';
   const kind = ua ? t.kindUa : t.kind;
   const about = refinery.about?.[lang] ?? refinery.about?.en;
+  const aboutInEnglish = lang === 'uk' && !refinery.about?.uk && !!refinery.about?.en;
   const satellite = (s: Strike) => {
     if (s.seen === undefined) return s.month ? null : refinery.approx ? t.approxNoSat : t.notChecked(whenText({ from: data.firmsUntil }, lang));
     if (!s.seen) return t.notSeen;
@@ -57,20 +58,30 @@ export function RefineryCard({ refinery, data, onClose, onSmoke }: { refinery: R
           </div>
         )}
       </dl>
-      {about && <p>{about}</p>}
+      {about && (
+        <p>
+          {about}
+          {aboutInEnglish && <small className="refinery__lang"> ({t.inEnglish})</small>}
+        </p>
+      )}
       {list.length > 0 ? <p className="note">{t.summary(list.length, checked.length, seenCount)}</p> : <p className="note">{t.noDated}</p>}
       <ol className="refinery__strikes">
         {list.map((s) => (
           <li key={s.date}>
             <strong>{whenText({ from: s.date }, lang)}</strong>
-            {s.text && (s.text[lang] ?? s.text.uk ?? s.text.en) && <span className="refinery__what">{s.text[lang] ?? s.text.uk ?? s.text.en}</span>}
+            {s.text && (s.text[lang] ?? s.text.uk ?? s.text.en) && (
+              <span className="refinery__what">
+                {s.text[lang] ?? s.text.uk ?? s.text.en}
+                {lang === 'uk' && !s.text.uk && <small className="refinery__lang"> ({t.inEnglish})</small>}
+              </span>
+            )}
             {satellite(s) && <span className={`refinery__sat${s.seen ? ' refinery__sat--seen' : ''}`}>{satellite(s)}</span>}
-            {s.seen && (
+            {!s.month && !refinery.approx && (
               <button type="button" className="chip-btn ref-fire__open" aria-expanded={fireOf === s.date} onClick={() => setFireOf((d) => (d === s.date ? null : s.date))}>
-                {fireOf === s.date ? t.fireHide : t.fireShow}
+                {fireOf === s.date ? t.fireHide : s.seen ? t.fireShow : t.viewShow}
               </button>
             )}
-            {s.seen && fireOf === s.date && <RefineryFire strike={s} lat={refinery.lat} lon={refinery.lon} onSmoke={onSmoke && s.fire?.length ? () => onSmoke(s) : undefined} />}
+            {!s.month && !refinery.approx && fireOf === s.date && <RefineryFire strike={s} lat={refinery.lat} lon={refinery.lon} onSmoke={onSmoke && s.fire?.length ? () => onSmoke(s) : undefined} />}
             {s.sources.length > 0 && (
               <span className="refinery__src">
                 {s.sources.map((src, i) => (

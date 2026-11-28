@@ -68,6 +68,7 @@ for ourselves: fires, Ukraine, weather, air quality, events and a new design.
 - [Trend analysis and comparison](#trend-analysis-and-comparison)
 - [Events](#events)
 - [Home page and phone](#home-page-and-phone)
+- [Speed](#speed)
 - [How it works](#how-it-works)
 - [Run it](#run-it)
 - [Tests](#tests)
@@ -219,12 +220,17 @@ out to the world the dimming fades). Map styles: relief, satellite, OpenStreetMa
   the account names ("where it hit"), the weapons with what they are made of, and the press and
   official sources the article cites. The weapons come from the whole article (sentences about other
   attacks, claims and misidentifications do not count); the big waves have their own Ukrainian
-  Wikipedia articles ("Масований обстріл України …"). The map shows the neighbouring countries, place
-  names that do not overlap, and **red arrows** from where, by the account, the missiles and drones
-  were launched (the Kursk and Bryansk regions, Engels, the Caspian and Black Seas, occupied Crimea…;
-  the place is approximate, an arrow is a direction, not a track). For the blockade of Oleshky, the
-  **evacuation route** stop by stop (by bus through Crimea to Anapa, by plane to Gomel, then to the
-  Chernihiv region) after Radio Svoboda. Nature news items open the same way: a photo slider, "Facts"
+  Wikipedia articles ("Масований обстріл України …"), and waves with no article their day in the
+  season lists of missile strikes. Strikes of 2026 with an article only in Ukrainian (the mass attacks
+  of 24 March, 2 and 15 June, Dnipro on 25 April, Kharkiv on 7 March, Kryvyi Rih on 21 August) come
+  from it, with an English translation. The map shows the neighbouring countries, place names that do
+  not overlap, the event's place named by its nearest town (with the distance for a village), the big
+  towns around for bearings, and **red arrows** from where, by the account, the missiles and drones
+  were launched (the Kursk, Bryansk and Oryol regions, Engels, the Caspian and Black Seas…; the place is
+  approximate, an arrow points to the nearest place hit and is a direction, not a track). For the
+  blockade of Oleshky, the **evacuation route** stop by stop (by bus through Crimea to Anapa, by plane
+  to Gomel — over Russia, as Ukraine's sky is closed — then to the Chernihiv region) after Radio
+  Svoboda. "Back to the map" is over the text and again at its end. Nature news items open the same way: a photo slider, "Facts"
   from the article's infobox (area, depth, deaths, damage) and the detailed account.
 - **Every weapon** (a button under the strikes legend): a reference of Russia's drones, missiles and
   bombs and Ukraine's weapons — Shahed, Geran-3, -4 and -5, Gerbera, Banderol, Lancet, Molniya, Kh-101,
@@ -232,6 +238,16 @@ out to the world the dimming fades). Map styles: relief, satellite, OpenStreetMa
   Each with range, warhead and speed (Wikipedia), a 3D model (Sketchfab) and **what it is made of**
   from GUR "War&Sanctions": its main modules, how many foreign components were found, from which
   countries and makers, with a link to GUR's page and its 3D model.
+- **What happened at the plant**: each strike on a Russian refinery in Wikipedia's sentences about
+  that day (in Ukrainian where there is a Ukrainian article), the plant described; **"Before and after
+  the strike"**: the nearest clear 30 m pictures of the plant (Landsat and Sentinel-2, NASA HLS) with a
+  slider. Pictures and air for every dated strike, even when the satellite saw no fire. **"Russia's
+  economy: sanctions and strikes"** (a button under the refinery layer): the fuel crisis and the
+  sanctions from Wikipedia, and charts of GDP growth, inflation (World Bank) and the Bank of Russia's
+  key rate, with tables.
+- **Strikes with the newest weapons**: Geran-3 on Lozova station, Geran-4 on a plant in Bila Tserkva,
+  Geran-5 on Rivne, Krolevets and Liubotyn, Banderol on Bila Tserkva — from paragraphs of Ukrainian
+  Wikipedia. An open card closes when another mark is clicked.
 - **View the fire** (in a refinery's card): how many days NASA's satellite saw the plant burning after
   a strike, its power day by day, **the plant from space** — VIIRS true-colour pictures of each day of
   the fire and of the day before the strike, with the fire dots (NASA Worldview) — and the air at the
@@ -413,6 +429,15 @@ how to start, each part with a screenshot, how the data update, who it is for an
 |---|---|---|
 | ![Home on a phone](docs/screenshots/mobile-home.jpg) | ![Map of Ukraine on a phone](docs/screenshots/mobile-map.jpg) | ![3D Earth on a phone](docs/screenshots/mobile-globe.jpg) |
 
+## Speed
+
+The site keeps in the browser what it has loaded (a service worker): its code, its data files
+(borders, cities, strikes, weapons — until the next version of the site) and NASA and OpenStreetMap
+map tiles (up to 3000). A second visit, and a layer switched on again, open at once; the hourly data
+(weather, fires, air) is always fetched fresh. The fires on the map of Ukraine (1–2 MB) load only
+when their layer is on, and the world's admin-1 borders are joined from small pieces (a file a third
+of the size with the same borders).
+
 ## How it works
 
 **Browser** (`frontend/`): React 19, TypeScript and Vite.
@@ -453,6 +478,12 @@ collect the data and publish it as files.
   coordinates and the sources; translations for events with no Ukrainian article are in
   `backend/war/war_translations_uk.json`.
 - `backend/news/build_news_details.py` — the same for nature news: sections, photos and facts.
+- `build_refinery_texts.py` — what happened at each Russian refinery: the plant in two sentences and
+  Wikipedia's sentences about each strike's day (run after `build_refineries.py`).
+  `build_refinery_views.py` — before and after: the nearest clear NASA HLS pictures (30 m) around each
+  strike, clouds judged on the picture itself (run after `build_refineries.py`).
+  `build_russia_economy.py` — Russia's economy: GDP growth and inflation (World Bank), each change of
+  the Bank of Russia's key rate, and Wikipedia's account of the fuel crisis and the sanctions.
 - `build_ua_refineries.py` — Ukrainian refineries struck by Russia: the dated sentences of the
   plants' articles with their references, and the FIRMS check.
 - `build_districts.py` — region lines of the world (Natural Earth) and Ukraine's raions (OCHA COD-AB).

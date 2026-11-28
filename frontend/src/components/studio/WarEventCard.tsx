@@ -57,7 +57,8 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
   // In the page's language; a Ukrainian translation is marked as one, and English shows only when
   // nothing else exists.
   const story = detail ? (lang === 'uk' ? (detail.sections.uk.length ? detail.sections.uk : detail.sections.en) : detail.sections.en.length ? detail.sections.en : detail.sections.uk) : [];
-  const storyNote = detail && lang === 'uk' ? (detail.sections.uk.length ? (detail.translated ? t.translated : null) : t.englishOnly) : null;
+  const storyNote =
+    detail && lang === 'uk' ? (detail.sections.uk.length ? (detail.translated ? t.translated : null) : t.englishOnly) : lang === 'en' && event.ukOnly ? t.ukrainianOnly : null;
   const photos = detail?.photos.length ? detail.photos : event.photo ? [event.photo] : [];
 
   const meta = (
@@ -126,10 +127,7 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
         </section>
       )}
       {!story.length && text && <p>{text}</p>}
-      <section>
-        <h2>{event.route ? t.routeTitle : t.mapTitle}</h2>
-        <TargetMap main={event} targets={detail?.targets ?? []} wide={event.wide} route={event.route} launches={detail?.launches} />
-      </section>
+      <TargetMap title={event.route ? t.routeTitle : t.mapTitle} main={event} targets={detail?.targets ?? []} wide={event.wide} route={event.route} launches={detail?.launches} />
       <section>
         <h2>{t.weapons}</h2>
         {event.weapons.length === 0 && <p className="note">{t.noWeapons}</p>}

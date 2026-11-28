@@ -21,6 +21,7 @@ import { Icon } from './Icon';
 import { WarLegend } from './Panels';
 import { WAR_KINDS } from '../../data/warEvents';
 import { WeaponCatalogButton } from './WeaponCatalog';
+import { RussiaEconomyButton } from './RussiaEconomy';
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
@@ -440,7 +441,12 @@ export function UkrainePanel(p: UkraineProps) {
         <Switch checked={p.attacks} onChange={p.onAttacks} label={war.layer} />
         {p.attacks && <WarLegendKinds count={p.attackCount} />}
         <Switch checked={p.refineries} onChange={p.onRefineries} label={ref.layer} />
-        {p.refineries && <p className="note sub">{ref.layerNote}</p>}
+        {p.refineries && (
+          <div className="sub">
+            <p className="note">{ref.layerNote}</p>
+            <RussiaEconomyButton />
+          </div>
+        )}
       </section>
 
       <section className="panel-sec">

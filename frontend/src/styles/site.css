@@ -2017,6 +2017,6 @@ p {
   background: color-mix(in oklab, var(--color-warn) 12%, transparent);
 }
 
-.city-card .occ-badge {
+.place-card .occ-badge {
   margin-left: 0;
 }

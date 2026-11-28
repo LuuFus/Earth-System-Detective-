@@ -29,6 +29,7 @@ import { FlowLayer, type Projection } from '../components/globe/flow';
 import { StationLayer, type Stations } from '../components/globe/stations';
 import { addBadgeImage, addFlameImages, linesGeo, addRefineryImage, attacksGeo, bordersGeo, citiesGeo, firesGeo, frontGeo, maskGeo, outlineGeo, refineriesGeo, strikesGeo, warGeo } from '../components/map/geo';
 import { RefineryCard } from '../components/studio/RefineryCard';
+import { RussiaEconomyButton } from '../components/studio/RussiaEconomy';
 import { useStudio } from '../i18n/useStudio';
 import { PATHS } from '../components/studio/Icon';
 import { loadAllRefineries, REFINERY_COLOR, REFINERY_UA_COLOR } from '../data/refineries';
@@ -692,10 +693,14 @@ export default function MapPage() {
     });
   }, [base, uaMode, ua.attacks, warEvents, lang, setGeo, studio.war]);
 
-  // Fires of the last 48 hours (also used by the station cards).
+  // The air station card open (its station and where it shows).
+  const [airCard, setAirCard] = useState<{ i: number; x: number; y: number; pinned: boolean } | null>(null);
+  // Fires of the last 48 hours (also used by the station cards): 1–2 MB, so loaded only when the
+  // fires layer is on or a station card asks for them.
   const [fires, setFires] = useState<LiveFires | null>(null);
+  const firesWanted = uaMode && (ua.fires || airCard !== null);
   useEffect(() => {
-    if (!manifest?.fires || !uaMode) return;
+    if (!manifest?.fires || !firesWanted || fires) return;
     let cancelled = false;
     void loadFires(manifest)
       .then((f) => !cancelled && setFires(f))
@@ -703,7 +708,7 @@ export default function MapPage() {
     return () => {
       cancelled = true;
     };
-  }, [manifest, uaMode]);
+  }, [manifest, firesWanted, fires]);
   useEffect(() => {
     if (!base) return;
     // A smoke scene is about its own days: the fires of now step aside.
@@ -902,14 +907,36 @@ export default function MapPage() {
     [smoke, cityList, lang],
   );
   // What the map's click handler needs, kept current without binding the handler again.
+  /** Closes every card but the kind about to open. */
+  const onlyCard = (keep: 'city' | 'fire' | 'ref' | 'war') => {
+    if (keep !== 'city') setCityCard(null);
+    if (keep !== 'fire') setFireCard(null);
+    if (keep !== 'ref') setRefCard(null);
+    if (keep !== 'war') setWarCard(null);
+    setAirCard(null);
+    setRadCard(null);
+  };
   const pickRef = useRef<{ cityList: WorldCity[] | null; warStories: FireStory[] | null; onCity: (c: WorldCity) => void; onFire: (i: number, x: number, y: number) => void; onStrike: (s: FireStory) => void; onRefinery: (id: string) => void; onWar: (id: string) => void }>({
     cityList,
     warStories,
-    onCity: (c) => setCityCard(cityPlace(c)),
-    onFire: (i, x, y) => setFireCard({ i, x, y }),
+    // One card at a time: the one clicked replaces any other that is open.
+    onCity: (c) => {
+      onlyCard('city');
+      setCityCard(cityPlace(c));
+    },
+    onFire: (i, x, y) => {
+      onlyCard('fire');
+      setFireCard({ i, x, y });
+    },
     onStrike: () => undefined,
-    onRefinery: (id) => setRefCard(id),
-    onWar: (id) => setWarCard(id),
+    onRefinery: (id) => {
+      onlyCard('ref');
+      setRefCard(id);
+    },
+    onWar: (id) => {
+      onlyCard('war');
+      setWarCard(id);
+    },
   });
   useEffect(() => {
     pickRef.current.cityList = cityList;
@@ -1023,7 +1050,6 @@ export default function MapPage() {
       map.off('moveend', settle);
     };
   }, [stationData, stationsLayer, radLayer, view]);
-  const [airCard, setAirCard] = useState<{ i: number; x: number; y: number; pinned: boolean } | null>(null);
 
   // ---------- pointer ----------
   useEffect(() => {
@@ -1509,6 +1535,7 @@ export default function MapPage() {
             {ua.attacks && <WarLegendKinds count={warEvents ? warEvents.events.length : null} />}
             <Switch checked={ua.refineries} onChange={() => toggle('refineries')} label={studio.refinery.layer} />
             {ua.refineries && <p className="note">{studio.refinery.layerNote}</p>}
+            {ua.refineries && <RussiaEconomyButton />}
             <Switch checked={ua.radiation} onChange={() => toggle('radiation')} label={t.ukraine.radiation} />
             <div className="wm-sep" />
             {manifest?.airq && (

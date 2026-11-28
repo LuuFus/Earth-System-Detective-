@@ -42,7 +42,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "backend" / "cache" / "war-events"
 OUT = ROOT / "frontend" / "public" / "data" / "ukraine" / "war-events.json"
-AGENT = "EarthSystemDetective/1.0 (open data pipeline; https://github.com/)"
+# No generic link in it: Wikimedia throttles such agents (HTTP 429) as shared by many scripts.
+AGENT = "EarthSystemDetective/1.0 (open data pipeline) python-urllib"
 API = {"en": "https://en.wikipedia.org/w/api.php", "uk": "https://uk.wikipedia.org/w/api.php"}
 
 # Categories and how deep to follow their subcategories.
@@ -83,6 +84,9 @@ EXTRA: dict[str, dict] = {
                 {"name": {"uk": "Чернігівщина", "en": "Chernihiv region"}, "lat": 51.75, "lon": 31.25},
             ],
             "legs": ["bus", "bus", "plane", "bus"],
+            # The flight cannot cross Ukraine's sky: drawn over Russia, east of the border (Krasnodar,
+            # Rostov, Voronezh, Oryol, Bryansk regions), as a schematic way, not a flight track.
+            "via": [None, None, [[45.4, 38.9], [47.4, 40.7], [49.5, 41.3], [51.3, 40.1], [52.7, 36.2], [53.25, 33.7]], None],
         },
     },
 }
@@ -98,7 +102,7 @@ WEAPONS = {
     # Shahed-136 / Geran-2, not the jet Geran-3 or the newer Geran-4 and -5.
     "shahed": r"Shahed(?![- ]?(?:238|107))|Geran(?:-2)?(?![- ]?[345])|Герань(?:-2)?(?![- ]?[345])|Шахед",
     "geran3": r"Geran-3|Герань-3|Shahed[- ]238|jet[- ]powered (?:Shahed|Geran)",
-    "geran4": r"Geran-4|Герань-4",
+    "geran4": r"Geran-4|Geran-3/4|Герань-4|Герань-3/4",
     "geran5": r"Geran-5|Герань-5",
     "gerbera": r"Gerbera|Гербер",
     "banderol": r"Banderol|Бандерол|S8000",
@@ -320,6 +324,197 @@ def launched(text: str) -> tuple[int | None, int | None]:
 
 
 WAVES_ARTICLE = "Russian strikes against Ukrainian infrastructure"
+
+# Strikes told only in Ukrainian Wikipedia (no English article yet), with their English title; their
+# English account is a translation of the Ukrainian lead (war_translations_en.json). "near": the town
+# of a strike on one town, when the article has no coordinates; "at": that town's place, for when its
+# article gives none to the API either (a strike on one town must never fall in Ukraine's middle).
+UK_ONLY = {
+    "Ракетний удар по Харкову 7 березня 2026": {"kind": "strike", "en": "Missile strike on Kharkiv, 7 March 2026", "near": "Харків", "at": (49.993, 36.231)},
+    "Масований обстріл України 24 березня 2026": {"kind": "mass", "wide": True, "en": "Russian strikes on Ukraine, 24 March 2026"},
+    "Масований обстріл Дніпра 25 квітня 2026": {"kind": "mass", "en": "Massive attack on Dnipro, 25 April 2026", "near": "Дніпро", "at": (48.465, 35.046)},
+    "Масований обстріл України 2 червня 2026": {"kind": "mass", "wide": True, "en": "Russian strikes on Ukraine, 2 June 2026"},
+    "Масований обстріл України 15 червня 2026": {"kind": "mass", "wide": True, "en": "Russian strikes on Ukraine, 15 June 2026"},
+    "Удар по торговельному центру в Кривому Розі 21 серпня 2026": {"kind": "strike", "en": "Strike on a shopping centre in Kryvyi Rih, 21 August 2026", "near": "Кривий Ріг", "at": (47.910, 33.392)},
+}
+
+
+# Strikes with the newer weapons (Geran-3, -4, -5, Banderol) that Ukrainian Wikipedia tells in a
+# paragraph of an article about a town or a station, not in an article of their own: the paragraph is
+# the account, its references the sources. Dead and injured as the paragraph gives them (in words).
+# "at": the town's place where its article gives none to the API.
+PARAGRAPHS = [
+    {"article": "Лозова (станція)", "find": "6 серпня 2026", "date": "2026-08-06", "near": "Лозова", "at": (48.889, 36.317), "weapons": ["geran3"], "deaths": 2, "injured": 11,
+     "title": {"uk": "Удар «Герань-3» по станції Лозова", "en": "Geran-3 strike on Lozova station"}},
+    {"article": "Обстріли Білої Церкви", "find": "Герань-4", "date": "2026-09-08", "near": "Біла Церква", "weapons": ["geran4"],
+     "replace": [("Увечері цього ж дня", "Увечері 8 вересня 2026 року")],
+     "title": {"uk": "Удар «Герань-4» по заводу в Білій Церкві", "en": "Geran-4 strike on a food plant in Bila Tserkva"}},
+    {"article": "Обстріли Рівного", "find": "21 жовтня", "date": "2026-10-21", "near": "Рівне", "at": (50.620, 26.252), "weapons": ["geran5"],
+     "replace": [("21 жовтня,", "21 жовтня 2026 року,")],
+     "title": {"uk": "Удар «Герань-5» по Рівному", "en": "Geran-5 strike on Rivne"}},
+    {"article": "Обстріли Білої Церкви", "find": "Бандерол", "date": "2026-11-08", "near": "Біла Церква", "weapons": ["banderol"],
+     "title": {"uk": "Удар «Бандероллю» по Білій Церкві", "en": "Banderol strike on Bila Tserkva"}},
+    {"article": "Кролевець (станція)", "find": "21 листопада 2026", "date": "2026-11-21", "near": "Кролевець", "at": (51.548, 33.385), "weapons": ["geran5"], "injured": 4,
+     "title": {"uk": "Удар «Герань-5» по станції Кролевець", "en": "Geran-5 strike on Krolevets station"}},
+    {"article": "Люботин (станція)", "find": "23 листопада 2026", "date": "2026-11-23", "near": "Люботин", "weapons": ["geran5"],
+     "replace": [("рокуросійські", "року російські")],
+     "title": {"uk": "Удар «Герань-5» по станції Люботин", "en": "Geran-5 strike on Liubotyn station"}},
+]
+
+
+def paragraph_events() -> list[dict]:
+    """The PARAGRAPHS strikes, shaped like the other events (their texts set here, no photo)."""
+    articles = sorted({x["article"] for x in PARAGRAPHS})
+    r = get("uk", {"action": "query", "prop": "revisions|info|coordinates", "inprop": "url", "colimit": "max", "rvprop": "content", "rvslots": "main", "redirects": 1, "titles": "|".join(articles)})
+    back = trail(r)
+    pages = {back.get(p["title"], p["title"]): p for p in r["query"]["pages"] if not p.get("missing")}
+    towns = sorted({x["near"] for x in PARAGRAPHS})
+    t = get("uk", {"action": "query", "prop": "coordinates", "colimit": "max", "redirects": 1, "titles": "|".join(towns)})
+    tback = trail(t)
+    town_at = {tback.get(p["title"], p["title"]): (p["coordinates"][0]["lat"], p["coordinates"][0]["lon"]) for p in t["query"]["pages"] if p.get("coordinates")}
+    out = []
+    for x in PARAGRAPHS:
+        p = pages.get(x["article"])
+        if not p:
+            print(f"  (not found: {x['article']})")
+            continue
+        text = p.get("revisions", [{}])[0].get("slots", {}).get("main", {}).get("content", "")
+        line = next((ln for ln in text.split("\n") if x["find"] in ln), "")
+        if not line:
+            print(f"  (no paragraph with {x['find']!r} in {x['article']})")
+            continue
+        told = plain(re.sub(r"<ref[^>]*/>|<ref[^>]*>.*?</ref>", "", line, flags=re.S)).strip()
+        # A paragraph that ends by introducing a quotation ("…підтвердив голова ОДА:") ends before it.
+        told = re.sub(r"\s*[^.!?]*:\s*$", "", told)
+        # A paragraph that leans on the one before ("that same evening") gets its day written in.
+        for old, new in x.get("replace", []):
+            told = told.replace(old, new)
+        sources = [c for c in (cite(m.group(1)) for m in re.finditer(r"<ref[^>/]*>(.*?)</ref>", line, re.S)) if c]
+        # A station's article has the station's place; a town's shelling article, the town's.
+        c = (p.get("coordinates") or [None])[0]
+        at = (c["lat"], c["lon"]) if c and "станція" in x["article"] else town_at.get(x["near"]) or x.get("at")
+        if not at:
+            print(f"  (no place for {x['near']})")
+            continue
+        lat, lon = at
+        out.append({
+            "id": re.sub(r"[^a-z0-9]+", "-", x["title"]["en"].lower()).strip("-"),
+            "kind": "strike",
+            "date": x["date"],
+            "lat": round(lat, 4),
+            "lon": round(lon, 4),
+            "place": f"{x['near']}, Ukraine",
+            "title": x["title"],
+            **({"deaths": x["deaths"]} if "deaths" in x else {}),
+            **({"injured": x["injured"]} if "injured" in x else {}),
+            "weapons": x["weapons"],
+            "_boxed": x["weapons"],
+            "text": {"uk": told},
+            "sources": sources or [{"title": p["title"], "url": p["fullurl"], "work": "Вікіпедія"}],
+            "wiki": {"en": p["fullurl"], "uk": p["fullurl"]},
+            "ukOnly": True,
+            # The account is one paragraph of a longer article: the full page tells only it.
+            "paragraphOf": p["title"],
+            "_title": "",
+            "_image": None,
+        })
+    return out
+
+
+def uk_count(raw: str | None) -> tuple[int | None, bool]:
+    """The first number of a Ukrainian infobox field, and whether it is a lower bound."""
+    if not raw:
+        return None, False
+    text = plain(raw)
+    m = re.search(r"(\d[\d\s]*)\s*(\+)?", text)
+    if not m:
+        return None, False
+    n = int(re.sub(r"\D", "", m.group(1)))
+    at_least = bool(m.group(2)) or bool(re.search(r"щонайменше|понад|більше|близько|не менше", text[: m.start() + 1], re.I))
+    return (n, at_least) if n < 100000 else (None, False)
+
+
+def uk_launched(text: str) -> tuple[int | None, int | None]:
+    """Missiles and drones launched, as a Ukrainian account gives them (largest number of each)."""
+    missiles = drones = None
+    for m in re.finditer(r"(?<![\w.-])(\d{1,4})\s+(?:(?!\d)[\w«»/-]+\s+){0,3}?(ракет\w*|БпЛА|безпілотник\w*|дрон\w*|шахед\w*)", text, re.I):
+        n = int(m.group(1))
+        if m.group(2).lower().startswith("ракет"):
+            missiles = max(missiles or 0, n)
+        else:
+            drones = max(drones or 0, n)
+    return missiles, drones
+
+
+def uk_only_events() -> list[dict]:
+    """Events from the Ukrainian articles of UK_ONLY, shaped like the others (before their texts and photos)."""
+    titles = list(UK_ONLY)
+    r = get("uk", {"action": "query", "prop": "coordinates|pageimages|revisions|info", "inprop": "url", "rvprop": "content", "rvslots": "main", "piprop": "name", "redirects": 1, "titles": "|".join(titles)})
+    back = trail(r)
+    pages = {back.get(p["title"], p["title"]): p for p in r["query"]["pages"] if not p.get("missing")}
+    towns = sorted({x["near"] for x in UK_ONLY.values() if x.get("near")})
+    t = get("uk", {"action": "query", "prop": "coordinates", "colimit": "max", "redirects": 1, "titles": "|".join(towns)}) if towns else {"query": {"pages": []}}
+    tback = trail(t)
+    town_at = {tback.get(p["title"], p["title"]): (p["coordinates"][0]["lat"], p["coordinates"][0]["lon"]) for p in t["query"]["pages"] if p.get("coordinates")}
+    out = []
+    for title, extra in UK_ONLY.items():
+        p = pages.get(title)
+        if not p:
+            print(f"  (no Ukrainian article: {title})")
+            continue
+        dm = re.search(r"(\d{1,2})\s+(" + "|".join(UK_MONTHS) + r")\s+(\d{4})", title)
+        date = f"{dm.group(3)}-{UK_MONTHS.index(dm.group(2)) + 1:02d}-{int(dm.group(1)):02d}"
+        text = p.get("revisions", [{}])[0].get("slots", {}).get("main", {}).get("content", "")
+        field = lambda *names: next((m.group(1) for n in names if (m := re.search(r"\|\s*" + n + r"\s*=\s*([^\n]+)", text, re.I))), None)  # noqa: E731
+        deaths, deaths_min = uk_count(field(r"загибл\w*", r"вбит\w*", r"загинул\w*"))
+        injured, injured_min = uk_count(field(r"поранен\w*", r"постраждал\w*"))
+        c = (p.get("coordinates") or [None])[0]
+        if extra.get("wide"):
+            lat, lon = UKRAINE_MIDDLE
+        elif c:
+            lat, lon = c["lat"], c["lon"]
+        else:
+            at = town_at.get(extra.get("near", "")) or extra.get("at")
+            if not at:
+                print(f"  (no place for {title}: left out)")
+                continue
+            lat, lon = at
+        lead = plain(re.split(r"\n==", text)[0])
+        missiles, drones = uk_launched(lead)
+        # No infobox: the dead and injured as the lead gives them ("Загинули 10 людей…",
+        # "загинули щонайменше 16…, понад 130 були поранені").
+        if deaths is None:
+            m = re.search(r"[Зз]агину\w*\s+(щонайменше\s+|понад\s+)?(\d+)|(щонайменше\s+|понад\s+)?(\d+)\s+(?:\w+\s+){0,2}загину", lead)
+            if m:
+                deaths, deaths_min = int(m.group(2) or m.group(4)), bool(m.group(1) or m.group(3))
+        if injured is None:
+            m = re.search(r"(щонайменше\s+|понад\s+)?(\d+)\s+(?:\w+\s+){0,2}(?:отримал\w+ поранен|\w*\s*поранен)", lead)
+            if m:
+                injured, injured_min = int(m.group(2)), bool(m.group(1))
+        out.append({
+            "id": re.sub(r"[^a-z0-9]+", "-", extra["en"].lower()).strip("-")[:80],
+            "kind": extra["kind"],
+            "date": date,
+            "lat": round(lat, 4),
+            "lon": round(lon, 4),
+            **({"wide": True} if extra.get("wide") else {}),
+            "place": "Ukraine" if extra.get("wide") else f"{extra.get('near', '')}, Ukraine",
+            "title": {"en": extra["en"], "uk": title},
+            **({"deaths": deaths} if deaths is not None else {}),
+            **({"deathsMin": True} if deaths_min else {}),
+            **({"injured": injured} if injured is not None else {}),
+            **({"injuredMin": True} if injured_min else {}),
+            **({"missiles": missiles} if missiles and extra["kind"] == "mass" else {}),
+            **({"drones": drones} if drones and extra["kind"] == "mass" else {}),
+            "weapons": [k for k, rx in WEAPONS.items() if re.search(rx, lead, re.I)],
+            "_boxed": [],
+            # No English article: the English link is the Ukrainian one too.
+            "wiki": {"en": p["fullurl"], "uk": p["fullurl"]},
+            "ukOnly": True,
+            "_title": "",
+            "_image": p.get("pageimage"),
+        })
+    return out
 
 
 def cite(body: str) -> dict | None:
@@ -588,11 +783,18 @@ def main() -> None:
             "_image": p.get("pageimage"),
         })
     print(f"  {len(events)} events with a date and a place")
+    known_uk = {e["title"]["uk"] for e in events}
+    more = [e for e in uk_only_events() if e["title"]["uk"] not in known_uk]
+    events += more
+    print(f"  {len(more)} more from Ukrainian articles only")
+    told = paragraph_events()
+    events += told
+    print(f"  {len(told)} more from paragraphs of Ukrainian articles (Geran-3, -4, -5, Banderol)")
 
     # Short accounts: the articles' first sentences, in English and, where it exists, Ukrainian.
     for lang in ("en", "uk"):
         key = "_title" if lang == "en" else None
-        names = [e["_title"] if lang == "en" else e["title"]["uk"] for e in events]
+        names = [e["_title"] if lang == "en" else e["title"]["uk"] for e in events if not e.get("paragraphOf")]
         names = [n for n in names if n]
         got: dict[str, str] = {}
         for chunk in batches(names, 20):
@@ -602,6 +804,8 @@ def main() -> None:
                 if p.get("extract"):
                     got[back.get(p["title"], p["title"])] = tidy(p["extract"])
         for e in events:
+            if e.get("paragraphOf"):
+                continue
             name = e[key] if key else e["title"]["uk"]
             e.setdefault("text", {})
             if name and name in got:
@@ -686,10 +890,16 @@ def main() -> None:
             continue
         y, m, d = e["date"][:10].split("-")
         day = f"{int(d)} {UK_MONTHS[int(m) - 1]} {y}"
-        for t in (f"Масований обстріл України {day}", f"Масований ракетний удар по Україні {day}", f"Масована атака на Україну {day}"):
+        for t in (
+            f"Масований обстріл України {day}",
+            f"Масований ракетний обстріл України {day}",
+            f"Масований ракетний обстріл України {day} року",
+            f"Масований ракетний удар по Україні {day}",
+            f"Масована атака на Україну {day}",
+        ):
             candidates[t] = e
     linked = 0
-    for chunk in batches(list(candidates), 40):
+    for chunk in batches(list(candidates), 12):
         r = get("uk", {"action": "query", "redirects": 1, "titles": "|".join(chunk)})
         norm = {x["from"]: x["to"] for x in r["query"].get("normalized", [])}
         moved = {x["from"]: x["to"] for x in r["query"].get("redirects", [])}
@@ -704,6 +914,12 @@ def main() -> None:
 
     # Events with no Ukrainian article: the Ukrainian title and account written for them
     # (war_translations_uk.json), marked as translations.
+    # And the other way: the English account of events told only in Ukrainian.
+    en_path = Path(__file__).resolve().parent / "war_translations_en.json"
+    to_en = json.loads(en_path.read_text(encoding="utf-8")) if en_path.exists() else {}
+    for e in events:
+        if e.get("ukOnly") and e["id"] in to_en:
+            e["text"]["en"] = to_en[e["id"]]["text"]
     tr_path = Path(__file__).resolve().parent / "war_translations_uk.json"
     translations = json.loads(tr_path.read_text(encoding="utf-8")) if tr_path.exists() else {}
     for e in events:

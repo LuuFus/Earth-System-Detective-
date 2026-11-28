@@ -1,6 +1,7 @@
 // An event (a news item, a strike, a fire) on the whole screen, to read it in comfort: wide text,
 // big pictures, every part open. "Back to the map" (or Escape) returns to the globe or the map,
-// which stays as it was underneath.
+// which stays as it was underneath: the button is in a bar over the text, always in sight, and
+// again at the end of the text.
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -31,15 +32,26 @@ export function EventFull({ kicker, title, onBack, children }: { kicker?: string
   return createPortal(
     <div ref={ref} className="event-full" role="dialog" aria-modal="true" aria-label={title}>
       <div className="event-full__bar">
-        <button type="button" className="pill-btn event-full__back" onClick={onBack}>
-          <Icon name="back" size={18} />
-          {t.back}
-        </button>
+        <div className="event-full__bar-in">
+          <button type="button" className="pill-btn event-full__back" onClick={onBack}>
+            <Icon name="back" size={18} />
+            {t.back}
+          </button>
+          <span className="event-full__bar-title" aria-hidden="true">
+            {title}
+          </span>
+        </div>
       </div>
       <article className="event-full__page">
         {kicker && <p className="event-full__kicker">{kicker}</p>}
         <h1 className="event-full__title">{title}</h1>
         {children}
+        <p className="event-full__end">
+          <button type="button" className="pill-btn event-full__back event-full__back--end" onClick={onBack}>
+            <Icon name="back" size={18} />
+            {t.back}
+          </button>
+        </p>
       </article>
     </div>,
     document.body,

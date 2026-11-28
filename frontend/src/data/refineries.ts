@@ -16,6 +16,8 @@ export type Strike = {
   seen?: { date: string; pixels: number; mw: number } | null;
   /** The days the plant burned after the strike (more fire than its usual flares), when seen. */
   fire?: { date: string; pixels: number; mw: number }[];
+  /** The nearest clear 30 m pictures of the plant before and after (NASA HLS: Sentinel-2 S30 or Landsat L30). */
+  views?: { before: { date: string; sat: 'S30' | 'L30' }; after: { date: string; sat: 'S30' | 'L30' } };
   /** The article's sentence about the strike (Ukrainian plants). */
   text?: Partial<Text>;
 };

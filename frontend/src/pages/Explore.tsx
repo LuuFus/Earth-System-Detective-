@@ -680,6 +680,8 @@ export default function Explore() {
   // Also for the occupation timeline, which lists the events of each week.
   const warEvents = useLoaded(loadWarEvents, state.attacks || occOpen);
   const [warId, setWarId] = useState<string | null>(null);
+  /** The card of a city picked on the globe or found by name; it and an event card replace each other. */
+  const [cityCard, setCityCard] = useState<CityPlace | null>(null);
   const globeHints = useMemo<GlobeHint[]>(
     () => [
       ...hints.map((h) => ({ id: h.id, lat: h.lat, lon: h.lon, label: h.title[lang], color: HINT_KINDS[h.kind].color, icon: HINT_KINDS[h.kind].icon, always: !!h.layer && h.layer === state.variable })),
@@ -703,6 +705,7 @@ export default function Explore() {
   const [hintHover, setHintHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const onHintHover = useCallback((id: string | null, x: number, y: number) => setHintHover(id ? { id, x, y } : null), []);
   const onHint = useCallback((id: string) => {
+    setCityCard(null);
     if (id.startsWith(REFINERY_MARK)) {
       setHintId(null);
       setWarId(null);
@@ -838,11 +841,14 @@ export default function Explore() {
   // Cities: the layer, the card of the one picked, and names for points that fall on a city.
   // The Cities layer belongs to "Borders and names", like the capitals, seas and rivers.
   const globeCities = useMemo(() => (state.borders && state.cities && cityList ? cityList : null), [state.borders, state.cities, cityList]);
-  const [cityCard, setCityCard] = useState<CityPlace | null>(null);
   const onCity = useCallback(
     (id: number) => {
       const c = cityList?.[id];
-      if (c) setCityCard(cityPlace(c));
+      if (!c) return;
+      setHintId(null);
+      setRefId(null);
+      setWarId(null);
+      setCityCard(cityPlace(c));
     },
     [cityList],
   );
@@ -866,6 +872,9 @@ export default function Explore() {
       return;
     }
     const c = place.city;
+    setHintId(null);
+    setRefId(null);
+    setWarId(null);
     setCityCard(c ? cityPlace(c) : { name: place.name, lat: place.lat, lon: place.lon, code: place.code });
     globe.current?.flyTo(place.lat, place.lon, 1.12);
   }, []);
@@ -1259,6 +1268,7 @@ export default function Explore() {
           onEvent={(e) => {
             setHintId(null);
             setRefId(null);
+            setCityCard(null);
             setWarId(e.id);
             if (!e.wide) globe.current?.flyTo(e.lat, e.lon, 1.25);
           }}
