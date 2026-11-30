@@ -17,8 +17,16 @@ import { SmokeField } from './globe/smokeField';
 import { CityLayer } from './globe/cities';
 import { StationLayer, type Stations } from './globe/stations';
 import { PATHS } from './studio/Icon';
+import { glyphSvg, hasGlyph } from './glyphs';
 
 const iconPath = (name: string) => PATHS[name] ?? PATHS.info;
+/** The badge's picture: a filled glyph for the marks of war and fire, else the line icon. */
+const hintIcon = (name: string) =>
+  hasGlyph(name)
+    ? glyphSvg(name, 18)
+    : `<svg viewBox="0 0 20 20" width="16" height="16" focusable="false"><path d="${iconPath(name)}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+/** Badges of one group closer than this on screen (px) show as one, with their number. */
+const GROUP_PX = 30;
 import { stackSource, TiledLayer, tiledGlsl, tiledUniforms, wmtsSource, type Box, type TileSource } from './globe/tiles';
 
 /** Where the camera starts: over Ukraine, pulled back to show the whole disc. */
@@ -76,8 +84,12 @@ export type GlobeData = { rgba: Uint8Array; width: number; height: number; key: 
 export type GlobeImagery = { source: TileSource; opacity: number; points?: boolean; landOnly?: boolean };
 export type GlobePoint = { lat: number; lon: number };
 export type GlobeMarker = { id: string; lat: number; lon: number; label: string };
-/** An event on the globe: a round badge with its kind's icon; `always` shows it at any zoom. */
-export type GlobeHint = { id: string; lat: number; lon: number; label: string; color: string; icon: string; always?: boolean };
+/**
+ * An event on the globe: a round badge with its kind's icon; `always` shows it at any zoom. Badges of
+ * the same `group` that come close on screen show as one ring with their number (the one of highest
+ * `rank` in front); `big` for the events that matter most (a massive attack).
+ */
+export type GlobeHint = { id: string; lat: number; lon: number; label: string; color: string; icon: string; always?: boolean; group?: string; rank?: number; big?: boolean };
 export type GlobeView = { lat: number; lon: number; distance: number };
 /** A region drawn as a coloured outline (a country picked as A or B). Rings: flat lon, lat pairs. */
 export type GlobeOutline = { id: string; rings: number[][] };
@@ -940,7 +952,20 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
 
   // Region markers
   let markerObjects: { obj: CSS2DObject; normal: THREE.Vector3 }[] = [];
-  let hintObjects: { obj: CSS2DObject; normal: THREE.Vector3; always: boolean }[] = [];
+  type HintMark = {
+    obj: CSS2DObject;
+    normal: THREE.Vector3;
+    always: boolean;
+    group?: string;
+    rank: number;
+    color: string;
+    /** How many badges it stands for now (1, or a group's number; 0 while hidden in a group). */
+    count: number;
+    /** What its badge shows now, so that the page is touched only when it changes. */
+    shown: string;
+    countEl: HTMLElement;
+  };
+  let hintObjects: HintMark[] = [];
 
   // Controls
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -1155,12 +1180,54 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
         taken.push([x - 12, y - 12, x + 150, y + 12]);
       }
     }
+    // Events: those of one group close together on screen become one ring with their number, the
+    // most important (a massive attack, then the newest) in front. A far view of Ukraine shows a
+    // few numbers instead of a hundred badges on top of each other.
+    const live: { hint: HintMark; x: number; y: number; members: HintMark[] }[] = [];
     for (const hint of hintObjects) {
-      hint.obj.visible = (hint.always || distance <= HINTS_FROM) && nearSide(hint.normal, 0.07);
-      if (hint.obj.visible) {
-        const [x, y] = screen(hint.normal);
-        taken.push([x - 16, y - 34, x + 16, y + 2]);
+      const on = (hint.always || distance <= HINTS_FROM) && nearSide(hint.normal, 0.07);
+      hint.obj.visible = on;
+      hint.count = 0;
+      if (!on) continue;
+      const [x, y] = screen(hint.normal);
+      live.push({ hint, x, y, members: [hint] });
+    }
+    live.sort((a, b) => b.hint.rank - a.hint.rank);
+    const leaders: typeof live = [];
+    for (const p of live) {
+      const lead = p.hint.group ? leaders.find((l) => l.hint.group === p.hint.group && Math.abs(l.x - p.x) < GROUP_PX && Math.abs(l.y - p.y) < GROUP_PX) : undefined;
+      if (lead) {
+        p.hint.obj.visible = false;
+        lead.members.push(p.hint);
+      } else leaders.push(p);
+    }
+    for (const l of leaders) {
+      const n = l.members.length;
+      l.hint.count = n;
+      // The ring: as many degrees of each colour as events of that kind in the group.
+      let ring = '';
+      if (n > 1) {
+        const by = new Map<string, number>();
+        for (const m of l.members) by.set(m.color, (by.get(m.color) ?? 0) + 1);
+        let at = 0;
+        ring = [...by]
+          .map(([c, k]) => {
+            const from = (at / n) * 360;
+            at += k;
+            return `${c} ${from.toFixed(0)}deg ${((at / n) * 360).toFixed(0)}deg`;
+          })
+          .join(',');
       }
+      const shown = n > 1 ? `${n}|${ring}` : '';
+      if (shown !== l.hint.shown) {
+        l.hint.shown = shown;
+        const el = l.hint.obj.element;
+        el.classList.toggle('globe__hint--group', n > 1);
+        l.hint.countEl.textContent = n > 1 ? String(n) : '';
+        el.style.setProperty('--ring', n > 1 ? `conic-gradient(${ring})` : '');
+      }
+      const r = n > 1 ? 19 : 17;
+      taken.push([l.x - r, l.y - r, l.x + r, l.y + r]);
     }
     const shown = bordersOn;
     for (const l of mapLabels) {
@@ -1621,17 +1688,28 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       hintObjects = hints.map((h) => {
         const el = document.createElement('button');
         el.type = 'button';
-        el.className = `globe__hint${h.always ? ' globe__hint--layer' : ''}`;
+        // A layer's few news marks pulse to be found; grouped marks (a hundred strikes) stay still: a
+        // hundred pulsing shadows would repaint the page on every frame.
+        el.className = `globe__hint${h.always && !h.group ? ' globe__hint--layer' : ''}${h.big ? ' globe__hint--big' : ''}`;
         el.setAttribute('aria-label', h.label);
         el.style.setProperty('--hint', h.color);
-        // A round badge with the event's icon on a short stem; the stem's foot marks the place.
+        // A round badge with the event's icon, its middle on the place; in a group, the group's number.
         const badge = document.createElement('span');
         badge.className = 'globe__hint-badge';
         badge.setAttribute('aria-hidden', 'true');
-        badge.innerHTML = `<svg viewBox="0 0 20 20" width="16" height="16" focusable="false"><path d="${iconPath(h.icon)}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-        el.append(badge);
+        badge.innerHTML = hintIcon(h.icon);
+        const countEl = document.createElement('span');
+        countEl.className = 'globe__hint-count';
+        countEl.setAttribute('aria-hidden', 'true');
+        el.append(badge, countEl);
         el.addEventListener('click', (e) => {
           e.stopPropagation();
+          // A group: come closer, where it falls apart into its events.
+          if (mark.count > 1) {
+            const d = camera.position.length();
+            api.flyTo(h.lat, h.lon, Math.max(MIN_DISTANCE + 0.02, 1 + (d - 1) * 0.42));
+            return;
+          }
           cb.onHint(h.id);
         });
         el.addEventListener('pointerenter', (e) => {
@@ -1641,10 +1719,10 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
         });
         el.addEventListener('pointerleave', () => cb.onHintHover(null, 0, 0));
         const obj = new CSS2DObject(el);
-        obj.center.set(0.5, 1);
         obj.position.copy(fromLatLon(h.lat, h.lon, 1.004));
         scene.add(obj);
-        return { obj, normal: fromLatLon(h.lat, h.lon, 1), always: !!h.always };
+        const mark: HintMark = { obj, normal: fromLatLon(h.lat, h.lon, 1), always: !!h.always, group: h.group, rank: h.rank ?? 0, color: h.color, count: 1, shown: '', countEl };
+        return mark;
       });
       requestRender();
     },

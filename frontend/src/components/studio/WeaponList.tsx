@@ -7,6 +7,7 @@ import { type Weapon, type Weapons } from '../../data/warEvents';
 import { useI18n } from '../../i18n/I18n';
 import { useStudio } from '../../i18n/useStudio';
 import { Icon } from './Icon';
+import { GLYPHS, weaponGlyph } from '../glyphs';
 import { ukFigure } from '../../data/ukWords';
 
 function WeaponItem({ w }: { w: Weapon }) {
@@ -19,7 +20,9 @@ function WeaponItem({ w }: { w: Weapon }) {
     <li className={`weapon weapon--${w.side}`}>
       <div className="weapon__head">
         <span className="weapon__icon" aria-hidden="true">
-          <Icon name="missile" size={16} />
+          <svg viewBox="0 0 20 20" width={20} height={20} focusable="false">
+            <path d={GLYPHS[weaponGlyph(w.id)].d} fill="currentColor" fillRule={GLYPHS[weaponGlyph(w.id)].rule ?? 'nonzero'} />
+          </svg>
         </span>
         <div>
           <p className="weapon__name">{w.name[lang]}</p>

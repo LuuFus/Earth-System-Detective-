@@ -142,15 +142,31 @@ void main() {
 }
 `;
 
+// A flame standing on the fire: round at its foot, licking up to a point that sways (vTone carries
+// each fire's flicker phase), red at the edge, yellow inside, nearly white at the heart; a faint
+// warm glow around it so it still reads when it is only a few pixels tall.
 const FLAME_FRAGMENT = /* glsl */ `
 varying vec2 vUv;
 varying float vAlpha;
+varying float vTone;
 void main() {
-  float d = length(vUv - 0.5) * 2.0;
-  float core = smoothstep(0.35, 0.0, d);
-  float glow = smoothstep(1.0, 0.0, d);
-  vec3 col = mix(vec3(1.0, 0.33, 0.08), vec3(1.0, 0.95, 0.72), core);
-  gl_FragColor = vec4(col * glow * vAlpha, glow * vAlpha);
+  vec2 p = vUv * 2.0 - 1.0;
+  // 0 at the foot, 1 at the tip.
+  float h = clamp((p.y + 0.78) / 1.68, 0.0, 1.0);
+  float sway = sin(p.y * 5.0 + vTone) * 0.09 * h * h;
+  float x = abs(p.x - sway);
+  // Wide and round below, a point above.
+  float w = 0.5 * pow(1.0 - h, 0.85) * smoothstep(0.0, 0.18, h + 0.04);
+  float body = 1.0 - smoothstep(w * 0.72, w, x);
+  body *= smoothstep(-0.95, -0.74, p.y) * (1.0 - smoothstep(0.86, 0.96, p.y));
+  float inner = (1.0 - smoothstep(w * 0.32, w * 0.55, x)) * (1.0 - smoothstep(0.35, 0.62, h));
+  float heart = (1.0 - smoothstep(w * 0.12, w * 0.3, x)) * (1.0 - smoothstep(0.12, 0.34, h));
+  vec3 col = mix(vec3(0.95, 0.22, 0.05), vec3(1.0, 0.62, 0.12), inner);
+  col = mix(col, vec3(1.0, 0.95, 0.75), heart);
+  float glow = smoothstep(1.0, 0.0, length(p * vec2(1.0, 0.8))) * 0.22;
+  float a = max(body, glow) * vAlpha;
+  vec3 c = mix(vec3(1.0, 0.45, 0.1), col, body);
+  gl_FragColor = vec4(c * a, a);
 }
 `;
 
@@ -281,9 +297,10 @@ export class SmokeField {
       const flicker = 0.8 + 0.2 * Math.sin(now / 90 + src.lat * 50) * Math.sin(now / 53 + src.lon * 40);
       place(src.lat, src.lon, this.tmp);
       fl.center.setXYZ(m, this.tmp.x, this.tmp.y, this.tmp.z);
-      fl.size.setX(m, Math.max((1.2 + 2.8 * s) * kmToWorld(src.lat), (3 + 5 * s) * worldPerPixel) * flicker);
-      fl.alpha.setX(m, 0.9);
-      fl.tone.setX(m, 0);
+      fl.size.setX(m, Math.max((1.4 + 3.2 * s) * kmToWorld(src.lat), (5 + 7 * s) * worldPerPixel) * flicker);
+      fl.alpha.setX(m, 0.95);
+      // The flicker's phase, for the flame's sway.
+      fl.tone.setX(m, (now / 140 + src.lat * 50 + src.lon * 30) % (Math.PI * 2));
       fl.spin.setX(m, 0);
       fl.variant.setX(m, 0);
       m++;

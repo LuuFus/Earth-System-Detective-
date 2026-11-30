@@ -16,16 +16,48 @@
 | `news/` | Докладні описи новин про природу: розділи статей Вікіпедії, фото, факти й переклади українською |
 | `cache/` | Завантажені сирі дані (не в git): щоб другий запуск не качав усе знову |
 
-Запуск з кореня репозиторію, наприклад:
+## Як запустити
+
+Окремо «вмикати» бекенд не треба: це не сервер. Скрипт один раз збирає дані, записує файли в
+`frontend/public/data/` і завершується. Сайт потім просто читає ці файли.
+
+**1. Один раз: Python і пакети.** Потрібен Python 3.12 або новіший (https://www.python.org/downloads/,
+при встановленні поставте галочку «Add python.exe to PATH»). Далі в терміналі з кореня репозиторію:
 
 ```bash
-python backend/live/build_live.py
-python backend/war/build_war_events.py
+python -m pip install -r backend/requirements.txt
 ```
 
-Порядок для ударів і НПЗ: `build_war_events.py` → `build_war_details.py` (доповнює зброю й місця в
-`war-events.json`); `build_refineries.py` → `build_refinery_texts.py` і `build_refinery_views.py`
-(дописують тексти та знімки «до і після» в `refineries.json`).
+**2. Ключі (лише для деяких скриптів).** Скопіюйте `backend/.env.example` у `backend/.env` і вставте
+токени туди (цей файл не потрапляє в git). Удари, НПЗ, економіка й фото працюють і без ключів.
+
+**3. Запуск — завжди з кореня репозиторію**, по одному скрипту:
+
+```bash
+# Удари Росії по Україні: статті Вікіпедії → повні описи → звіти Повітряних сил
+python backend/war/build_war_events.py
+python backend/war/build_war_details.py
+python backend/war/build_air_force.py
+
+# НПЗ: список ударів → тексти → знімки «до і після» → фото заводів і з публікацій
+python backend/war/build_refineries.py
+python backend/war/build_refinery_texts.py
+python backend/war/build_refinery_views.py
+python backend/war/build_refinery_photos.py
+
+# Економіка Росії (після НПЗ: бере з них удари щомісяця)
+python backend/war/build_russia_economy.py
+
+# Живі дані (погода, пожежі): на сайті їх щогодини оновлює GitHub Actions, вручну — для перевірки
+python backend/live/build_live.py
+```
+
+Перший запуск довгий (від кількох хвилин до години: скрипти качають статті, знімки й звіти).
+Завантажене лишається в `backend/cache/`, тож повторний запуск швидкий.
+
+**4. Подивитися результат:** у папці `frontend` виконайте `npm ci` (один раз) і `npm run dev`, потім
+відкрийте http://localhost:5173. Щоб зміни потрапили на сайт, закомітьте файли з `frontend/public/data/`
+і злийте їх у `main`: GitHub Actions збере й опублікує сайт сам.
 
 Ключі (не потрапляють у git, див. `.env.example`): `backend/.env` — токен NASA Earthdata для NO₂ і MODIS;
 `backend/token.env` (рядок `FIRMS_MAP_KEY=...`) — ключ FIRMS для перевірки ударів по НПЗ після річних архівів.
@@ -40,3 +72,8 @@ Live data (weather, fires, air, radiation) is rebuilt every hour by GitHub Actio
 hand when it needs updating. Folders: `live/`, `climate/`, `fires/`, `war/`, `geo/`, `population/`, `news/`,
 `cache/` (raw downloads, not in git). Keys stay out of git: `backend/.env` (NASA Earthdata) and
 `backend/token.env` (`FIRMS_MAP_KEY=...`).
+
+To run it: install Python 3.12+, then `python -m pip install -r backend/requirements.txt`, and run each
+script from the repository root (`python backend/war/build_war_events.py` and so on, in the order given
+above). Each writes its files into `frontend/public/data/` and exits; `npm run dev` in `frontend` shows
+the result at http://localhost:5173, and merging into `main` publishes it.

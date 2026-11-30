@@ -6,6 +6,10 @@
 // - RefineryPlayer: a refinery burning after a strike: the days it burned and where its smoke went.
 
 import { useState, type ReactNode } from 'react';
+import { GLYPHS } from '../glyphs';
+
+/** A cloud of smoke: three puffs on a flat foot. */
+const SMOKE_KEY = 'M5.2 15a3.2 3.2 0 0 1-.4-6.4 4.4 4.4 0 0 1 8.4-1.4 3.6 3.6 0 0 1 3.5 4.4A2.6 2.6 0 0 1 15.6 15Z';
 import { aqiFromPm25, type SmokeTown } from '../globe/smoke';
 import { dayChange, ffwiLevel, type AirOutlook, type FireWeatherDay, type Hotspot } from '../../data/hotspots';
 import { hints } from '../../data/hints';
@@ -92,11 +96,19 @@ function PlayerFrame(p: {
       <ClockRow clock={clock} length={p.hours} format={fmt.time} formatTick={fmt.day} majors={majors} sub={t.utc} disabled={p.status !== 'ready'} labels={t} />
       <ul className="smoke-legend">
         <li>
-          <span className="smoke-key smoke-key--smoke" aria-hidden="true" />
+          <span className="smoke-key smoke-key--smoke" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="18" height="18" focusable="false">
+              <path d={SMOKE_KEY} fill="currentColor" />
+            </svg>
+          </span>
           {p.smokeNote}
         </li>
         <li>
-          <span className="smoke-key smoke-key--fire" aria-hidden="true" />
+          <span className="smoke-key smoke-key--fire" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="16" height="16" focusable="false">
+              <path d={GLYPHS.flame.d} fill="currentColor" fillRule="evenodd" />
+            </svg>
+          </span>
           {t.legend.fire}
         </li>
         <li>

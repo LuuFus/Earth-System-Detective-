@@ -18,8 +18,9 @@ export function EventFull({ kicker, title, onBack, children }: { kicker?: string
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === 'Escape' && back.current();
     window.addEventListener('keydown', key);
-    // Every folded part is open here: this view is for reading all of it.
-    ref.current?.querySelectorAll('details').forEach((d) => (d.open = true));
+    // Every folded part is open here: this view is for reading all of it (tables of a chart's numbers,
+    // marked data-folded, stay folded: the chart already shows them).
+    ref.current?.querySelectorAll<HTMLDetailsElement>('details:not([data-folded])').forEach((d) => (d.open = true));
     ref.current?.querySelector<HTMLButtonElement>('.event-full__back')?.focus();
     // The page underneath does not scroll while this one is open.
     const overflow = document.body.style.overflow;

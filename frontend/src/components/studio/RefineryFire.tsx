@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { whenText } from '../../data/hints';
-import type { Strike } from '../../data/refineries';
+import type { SatName, Strike } from '../../data/refineries';
 import { useI18n } from '../../i18n/I18n';
 import { useStudio } from '../../i18n/useStudio';
 
@@ -41,13 +41,22 @@ async function airAround(lat: number, lon: number, date: string): Promise<Air[] 
   return out;
 }
 
-/** The picture of a day around the plant: VIIRS true colour and the fires it saw, from NASA Worldview's snapshots. */
-const SAT_BOX = { dLat: 0.55, dLon: 0.85 };
-function satUrl(lat: number, lon: number, date: string, sat: 'NOAA20' | 'SNPP') {
-  const bbox = [lat - SAT_BOX.dLat, lon - SAT_BOX.dLon, lat + SAT_BOX.dLat, lon + SAT_BOX.dLon].map((v) => v.toFixed(3)).join(',');
-  const layers = `VIIRS_${sat}_CorrectedReflectance_TrueColor,VIIRS_${sat}_Thermal_Anomalies_375m_All`;
-  return `https://wvs.earthdata.nasa.gov/api/v1/snapshot?REQUEST=GetSnapshot&TIME=${date}&BBOX=${bbox}&CRS=EPSG:4326&LAYERS=${layers}&FORMAT=image/jpeg&WIDTH=640&HEIGHT=440`;
+/**
+ * The picture of a day around the plant from NASA Worldview's snapshots: as the eye sees (true colour,
+ * with the fires the satellite saw) or in short-wave infrared, where fire glows through smoke.
+ */
+const SAT_BOX = { dLat: 0.4, dLon: 0.62 };
+const SAT_LABEL: Record<SatName, string> = { NOAA20: 'VIIRS · NOAA-20', NOAA21: 'VIIRS · NOAA-21', SNPP: 'VIIRS · Suomi NPP', Terra: 'MODIS · Terra', Aqua: 'MODIS · Aqua' };
+function satLayers(sat: SatName, infra: boolean): string {
+  if (sat === 'Terra' || sat === 'Aqua') return infra ? `MODIS_${sat}_CorrectedReflectance_Bands721` : `MODIS_${sat}_CorrectedReflectance_TrueColor,MODIS_${sat}_Thermal_Anomalies_All`;
+  return infra ? `VIIRS_${sat}_CorrectedReflectance_BandsM11-I2-I1` : `VIIRS_${sat}_CorrectedReflectance_TrueColor,VIIRS_${sat}_Thermal_Anomalies_375m_All`;
 }
+function satUrl(lat: number, lon: number, date: string, sat: SatName, infra = false) {
+  const bbox = [lat - SAT_BOX.dLat, lon - SAT_BOX.dLon, lat + SAT_BOX.dLat, lon + SAT_BOX.dLon].map((v) => v.toFixed(3)).join(',');
+  return `https://wvs.earthdata.nasa.gov/api/v1/snapshot?REQUEST=GetSnapshot&TIME=${date}&BBOX=${bbox}&CRS=EPSG:4326&LAYERS=${satLayers(sat, infra)}&FORMAT=image/jpeg&WIDTH=640&HEIGHT=440`;
+}
+/** When the chosen satellite has no picture: the others, in this order. */
+const FALLBACK: SatName[] = ['NOAA20', 'SNPP', 'NOAA21', 'Terra', 'Aqua'];
 function worldviewUrl(lat: number, lon: number, date: string) {
   const v = [lon - SAT_BOX.dLon * 2, lat - SAT_BOX.dLat * 2, lon + SAT_BOX.dLon * 2, lat + SAT_BOX.dLat * 2].map((x) => x.toFixed(2)).join(',');
   return `https://worldview.earthdata.nasa.gov/?v=${v}&t=${date}-T12:00:00Z&l=VIIRS_NOAA20_Thermal_Anomalies_375m_All,VIIRS_NOAA20_CorrectedReflectance_TrueColor`;
@@ -95,45 +104,66 @@ function BeforeAfter({ lat, lon, views }: { lat: number; lon: number; views: Non
   );
 }
 
-/** The plant from space, day by day: the day before the strike, then every day the fire was seen (or the strike's day and the next). */
-function SatelliteDays({ lat, lon, strike, days }: { lat: number; lon: number; strike: string; days: string[] }) {
+/**
+ * The plant from space, day by day: the day before the strike, then every day the fire was seen (or
+ * the strike's day and the next), each from the satellite that saw it with the fewest clouds; as the
+ * eye sees it or in infrared, where the fire shows through the smoke.
+ */
+function SatelliteDays({ lat, lon, strike }: { lat: number; lon: number; strike: Strike }) {
   const { lang } = useI18n();
   const t = useStudio().refinery;
-  const seen = days.length ? days : [strike, shift(strike, 1)];
-  const list = [shift(strike, -1), ...seen.filter((d) => d !== shift(strike, -1))];
+  const picks: { date: string; sat?: SatName; cloud?: number }[] = strike.fire?.length
+    ? strike.fire.map((d) => ({ date: d.date, sat: d.sat, cloud: d.cloud }))
+    : strike.satDays?.length
+      ? strike.satDays
+      : [{ date: strike.date }, { date: shift(strike.date, 1) }];
+  const before = shift(strike.date, -1);
+  const list = [{ date: before, sat: strike.satBefore }, ...picks.filter((d) => d.date !== before)];
   const [i, setI] = useState(Math.min(1, list.length - 1));
-  // NOAA-20 first; Suomi NPP when NOAA-20 has no picture of that day.
-  const [sat, setSat] = useState<Record<string, 'NOAA20' | 'SNPP' | 'none'>>({});
+  const [infra, setInfra] = useState(false);
+  // A satellite with no picture of the day: the next one.
+  const [failed, setFailed] = useState<Record<string, number>>({});
   const day = list[i];
-  const which = sat[day] ?? 'NOAA20';
+  const order = [...(day.sat ? [day.sat] : []), ...FALLBACK.filter((x) => x !== day.sat)];
+  const tries = failed[`${day.date}|${infra}`] ?? 0;
+  const which = order[tries];
   return (
     <figure className="ref-sat">
+      <div className="ref-sat__mode" role="group" aria-label={t.satMode}>
+        <button type="button" className="chip-btn" aria-pressed={!infra} onClick={() => setInfra(false)}>
+          {t.satTrue}
+        </button>
+        <button type="button" className="chip-btn" aria-pressed={infra} onClick={() => setInfra(true)}>
+          {t.satInfra}
+        </button>
+      </div>
       <div className="ref-sat__frame">
-        {which !== 'none' ? (
+        {which ? (
           <img
-            key={`${day}-${which}`}
-            src={satUrl(lat, lon, day, which)}
-            alt={t.satAlt(whenText({ from: day }, lang))}
+            key={`${day.date}-${which}-${infra}`}
+            src={satUrl(lat, lon, day.date, which, infra)}
+            alt={t.satAlt(whenText({ from: day.date }, lang))}
             width={640}
             height={440}
             loading="lazy"
-            onError={() => setSat((m) => ({ ...m, [day]: which === 'NOAA20' ? 'SNPP' : 'none' }))}
+            onError={() => setFailed((m) => ({ ...m, [`${day.date}|${infra}`]: tries + 1 }))}
           />
         ) : (
           <p className="note">{t.satNone}</p>
         )}
         <span className="ref-sat__plant" aria-hidden="true" />
+        {which && <span className="ref-sat__tag">{which === day.sat && day.cloud !== undefined ? t.satClear(SAT_LABEL[which], day.cloud) : SAT_LABEL[which]}</span>}
       </div>
       <div className="ref-sat__days" role="group" aria-label={t.satDays}>
         {list.map((d, k) => (
-          <button key={d} type="button" className="chip-btn" aria-pressed={k === i} onClick={() => setI(k)}>
-            {k === 0 ? t.satBefore : whenText({ from: d }, lang)}
+          <button key={d.date} type="button" className="chip-btn" aria-pressed={k === i} onClick={() => setI(k)}>
+            {k === 0 ? t.satBefore : whenText({ from: d.date }, lang)}
           </button>
         ))}
       </div>
       <figcaption className="legend__src">
-        {t.satNote}{' '}
-        <a href={worldviewUrl(lat, lon, day)} target="_blank" rel="noreferrer">
+        {infra ? t.satInfraNote : t.satNote}{' '}
+        <a href={worldviewUrl(lat, lon, day.date)} target="_blank" rel="noreferrer">
           NASA Worldview
         </a>
       </figcaption>
@@ -192,35 +222,39 @@ export function RefineryFire({ strike, lat, lon, onSmoke }: { strike: Strike; la
         </>
       )}
       <h4>{t.satTitle}</h4>
-      <SatelliteDays lat={lat} lon={lon} strike={strike.date} days={days.map((d) => d.date)} />
+      <SatelliteDays lat={lat} lon={lon} strike={strike} />
       <h4>{t.airTitle}</h4>
       {air === 'loading' && <p className="note">…</p>}
       {air === 'error' && <p className="note">{t.airError}</p>}
       {Array.isArray(air) && (
-        <table className="ref-fire__air">
-          <thead>
-            <tr>
-              <th />
-              <th>{t.airBefore}</th>
-              <th>{t.airAfter}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {air.map((a) => {
-              const ratio = a.before > 0 ? a.after / a.before : 1;
-              return (
-                <tr key={a.key}>
-                  <th scope="row">{t.airNames[a.key]}</th>
-                  <td>{nf.format(a.before)}</td>
-                  <td className={ratio >= 1.5 ? 'ref-fire__up' : undefined}>
-                    {nf.format(a.after)}
-                    {ratio >= 1.5 && <small> ×{ratio.toFixed(1)}</small>}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <ul className="air-cmp">
+          {air.map((a) => {
+            const ratio = a.before > 0 ? a.after / a.before : 1;
+            const top = Math.max(a.before, a.after, 1e-9);
+            const up = ratio >= 1.5;
+            const times = new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: 1 }).format(ratio);
+            return (
+              <li key={a.key} className={up ? 'air-cmp__row air-cmp__row--up' : 'air-cmp__row'}>
+                <p className="air-cmp__say">
+                  <b>{up ? t.airSay(t.airNames[a.key], lang === 'uk' ? `${times} раза` : `${times} times`) : t.airSame(t.airNames[a.key])}</b>
+                  <span>{t.airWhat[a.key]}</span>
+                </p>
+                <div className="air-cmp__bars" aria-hidden="true">
+                  <span className="air-cmp__bar air-cmp__bar--before" style={{ width: `${(a.before / top) * 100}%` }} />
+                  <span className="air-cmp__bar air-cmp__bar--after" style={{ width: `${(a.after / top) * 100}%` }} />
+                </div>
+                <p className="air-cmp__nums">
+                  <span>
+                    {t.airBefore}: <b>{nf.format(a.before)}</b>
+                  </span>
+                  <span>
+                    {t.airAfter}: <b>{nf.format(a.after)}</b> {t.airUnit}
+                  </span>
+                </p>
+              </li>
+            );
+          })}
+        </ul>
       )}
       <p className="legend__src">{t.fireMethod}</p>
     </div>

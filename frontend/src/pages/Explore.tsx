@@ -12,7 +12,8 @@ import { pointName } from '../data/placeName';
 import { loadAllRefineries, refineryColor, REFINERY_MARK } from '../data/refineries';
 import { RefineryCard } from '../components/studio/RefineryCard';
 import { WarEventCard } from '../components/studio/WarEventCard';
-import { loadWarEvents, WAR_KINDS, WAR_MARK, warTitle } from '../data/warEvents';
+import { loadWarEvents, WAR_KINDS, WAR_MARK, warTitle, type WarEvent } from '../data/warEvents';
+import { spreadPoints } from '../data/spread';
 import {
   Globe,
   type GlobeApi,
@@ -81,7 +82,7 @@ import { useI18n } from '../i18n/I18n';
 import { numberFormat, regionName } from '../i18n/format';
 import { useLiveText } from '../i18n/live';
 import { useStudio } from '../i18n/useStudio';
-import { fromQuery, initialState, reducer, SEASON_MIDDLE, toQuery, type ExploreState, type Light, type Slot } from '../state/explore';
+import { fromQuery, initialState, reducer, SEASON_MIDDLE, toQuery, type ExploreState, type Light, type Panel, type Slot } from '../state/explore';
 
 const GISTEMP_YEARS: [number, number] = [1880, 2025];
 /** Blackout comparison: clear nights over all of Ukraine before the invasion (2021) and during the power cuts (2022). */
@@ -103,6 +104,26 @@ function hotspotName(h: Hotspot, code: string, cities: WorldCity[] | null, lang:
   return lang === 'uk' ? `${country}, ${km} км від міста ${far.city.uk}` : `${country}, ${km} km from ${far.city.en}`;
 }
 
+
+/**
+ * The war's events as marks on the globe: several on one town laid around it, grouped when close
+ * on screen; a massive attack bigger and in front, then the newest.
+ */
+function warHints(list: WarEvent[], lang: 'uk' | 'en', wave: (date: string) => string): GlobeHint[] {
+  const at = spreadPoints(list);
+  return list.map((e, i) => ({
+    id: `${WAR_MARK}${e.id}`,
+    lat: at[i].lat,
+    lon: at[i].lon,
+    label: warTitle(e, lang, wave),
+    color: WAR_KINDS[e.kind].color,
+    icon: WAR_KINDS[e.kind].icon,
+    always: true,
+    group: 'war',
+    rank: (e.kind === 'mass' ? 1e5 : 0) + list.length - i,
+    big: e.kind === 'mass',
+  }));
+}
 
 export default function Explore() {
   const { lang, t } = useI18n();
@@ -684,21 +705,15 @@ export default function Explore() {
   const [cityCard, setCityCard] = useState<CityPlace | null>(null);
   const globeHints = useMemo<GlobeHint[]>(
     () => [
-      ...hints.map((h) => ({ id: h.id, lat: h.lat, lon: h.lon, label: h.title[lang], color: HINT_KINDS[h.kind].color, icon: HINT_KINDS[h.kind].icon, always: !!h.layer && h.layer === state.variable })),
+      ...hints.map((h) => {
+        const always = !!h.layer && h.layer === state.variable;
+        // The few marks of the layer on show pulse on their own; the rest of the news group when close.
+        return { id: h.id, lat: h.lat, lon: h.lon, label: h.title[lang], color: HINT_KINDS[h.kind].color, icon: HINT_KINDS[h.kind].icon, always, ...(always ? {} : { group: 'news' }) };
+      }),
       ...(state.refineries && refineries
-        ? plants.map((r) => ({ id: `${REFINERY_MARK}${r.id}`, lat: r.lat, lon: r.lon, label: r.name[lang], color: refineryColor(r), icon: 'refinery', always: true }))
+        ? plants.map((r) => ({ id: `${REFINERY_MARK}${r.id}`, lat: r.lat, lon: r.lon, label: r.name[lang], color: refineryColor(r), icon: 'refinery', always: true, group: 'refinery', rank: r.strikes.length }))
         : []),
-      ...(state.attacks && warEvents
-        ? warEvents.events.map((e) => ({
-            id: `${WAR_MARK}${e.id}`,
-            lat: e.lat,
-            lon: e.lon,
-            label: warTitle(e, lang, (d) => s.war.wave(whenText({ from: d }, lang))),
-            color: WAR_KINDS[e.kind].color,
-            icon: WAR_KINDS[e.kind].icon,
-            always: true,
-          }))
-        : []),
+      ...(state.attacks && warEvents ? warHints(warEvents.events, lang, (d) => s.war.wave(whenText({ from: d }, lang))) : []),
     ],
     [lang, state.variable, state.refineries, refineries, plants, state.attacks, warEvents, s.war],
   );
@@ -837,6 +852,41 @@ export default function Explore() {
     dispatch({ type: 'panel', panel: null });
     globe.current?.flyTo(c.camera.lat, c.camera.lon, c.camera.distance);
   }, []);
+
+  // One thing at a time on the right: an event's card and the analysis replace each other. Picking a
+  // place on the globe for the analysis (or opening it) closes the card that was open; opening a card
+  // folds the analysis away (it keeps its places and opens again from the rail).
+  const closeCards = useCallback(() => {
+    setHintId(null);
+    setRefId(null);
+    setWarId(null);
+    setCityCard(null);
+  }, []);
+  const cardKey = hintId ?? refId ?? warId ?? (cityCard ? `city:${cityCard.lat},${cityCard.lon}` : null);
+  const lastCard = useRef<string | null>(null);
+  const lastAnalysis = useRef(state.analysisOpen);
+  useEffect(() => {
+    const opened = cardKey !== null && cardKey !== lastCard.current;
+    lastCard.current = cardKey;
+    if (!opened) return;
+    // The list a card was opened from (news, a fire story's events) stays open beside it.
+    if (state.analysisOpen) dispatch({ type: 'analysis', open: false });
+    // Only a newly opened card decides; the analysis is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardKey]);
+  useEffect(() => {
+    const opened = state.analysisOpen && !lastAnalysis.current;
+    lastAnalysis.current = state.analysisOpen;
+    if (opened) closeCards();
+  }, [state.analysisOpen, closeCards]);
+  // A tool chosen on the rail: what was open before steps aside.
+  const onRailPanel = useCallback(
+    (panel: Panel | null) => {
+      if (panel) closeCards();
+      dispatch({ type: 'panel', panel });
+    },
+    [closeCards],
+  );
 
   // Cities: the layer, the card of the one picked, and names for points that fall on a city.
   // The Cities layer belongs to "Borders and names", like the capitals, seas and rivers.
@@ -1040,7 +1090,7 @@ export default function Explore() {
       <Rail
         panel={state.panel}
         analysisOpen={state.analysisOpen}
-        onPanel={(panel) => dispatch({ type: 'panel', panel })}
+        onPanel={onRailPanel}
         onAnalysis={(open) => dispatch({ type: 'analysis', open })}
       />
 

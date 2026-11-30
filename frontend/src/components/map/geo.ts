@@ -6,6 +6,8 @@ import type { GeoBorders, GeoCountry } from '../../data/geo';
 import type { LiveFires } from '../../data/live';
 import type { FrontArea } from '../../data/ukraine';
 import type { WarData } from '../../data/war';
+import { spreadPoints } from '../../data/spread';
+import { drawGlyphBadge } from '../glyphs';
 
 type FC = FeatureCollection<Geometry, Record<string, unknown>>;
 
@@ -94,63 +96,64 @@ type ImageHost = { hasImage: (id: string) => boolean; addImage: (id: string, img
 
 /** Russian strikes and crimes of the occupation, with their kind and title. */
 export function attacksGeo(list: { id: string; kind: string; lat: number; lon: number }[], title: (i: number) => string): FC {
+  // Several on one town: laid around it, so each can be seen and clicked close up.
+  const at = spreadPoints(list);
   return {
     type: 'FeatureCollection',
-    features: list.map((e, i) => ({ type: 'Feature' as const, properties: { id: e.id, kind: e.kind, title: title(i), order: list.length - i }, geometry: { type: 'Point' as const, coordinates: [e.lon, e.lat] } })),
+    features: list.map((e, i) => ({
+      type: 'Feature' as const,
+      // Drawn in order of the key, the last on top: a massive attack above the rest, then the newest.
+      properties: { id: e.id, kind: e.kind, title: title(i), order: (e.kind === 'mass' ? 1000 : 0) + list.length - i },
+      geometry: { type: 'Point' as const, coordinates: [at[i].lon, at[i].lat] },
+    })),
   };
 }
 
-/** A round badge with an icon in it (the globe's marks on the map), as image `id`. */
-export function addBadgeImage(map: ImageHost, id: string, path: string, color: string, ring = 'rgba(4,6,11,0.8)'): void {
+/** A round badge with a filled glyph in it (the globe's marks on the map), as image `id`, drawn at twice its size for sharp screens. */
+export function addBadgeImage(map: ImageHost, id: string, glyph: string, color: string, ring = '#ffffff'): void {
   if (map.hasImage(id)) return;
-  const size = 56;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d')!;
-  ctx.beginPath();
-  ctx.arc(size / 2, size / 2, size / 2 - 3, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = ring;
-  ctx.stroke();
-  const k = 1.9;
-  ctx.translate(size / 2 - 10 * k, size / 2 - 10 * k);
-  ctx.scale(k, k);
-  ctx.lineWidth = 1.6;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#fff';
-  ctx.stroke(new Path2D(path));
-  map.addImage(id, ctx.getImageData(0, 0, size, size), { pixelRatio: 2 });
+  map.addImage(id, drawGlyphBadge(glyph, color, 60, ring), { pixelRatio: 2 });
 }
 
-/** The refinery mark: a round badge with the plant drawn in it, the same icon as on the globe. */
-export function addRefineryImage(map: ImageHost, path: string, color: string): void {
-  if (map.hasImage('refinery')) return;
-  const size = 56;
+/**
+ * A group of nearby events, far out: a dark disc ringed in the colours of the kinds in it (as many
+ * degrees of the ring as events of each kind), for `counts` per kind in `colors` order.
+ */
+export function addClusterImage(map: ImageHost, id: string, counts: number[], colors: string[]): void {
+  if (map.hasImage(id)) return;
+  const size = 88;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
+  const r = size / 2 - 7;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetY = 2;
   ctx.beginPath();
-  ctx.arc(size / 2, size / 2, size / 2 - 3, 0, Math.PI * 2);
-  ctx.fillStyle = color;
+  ctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#15171c';
   ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#ff5a3c';
+  ctx.restore();
+  const total = counts.reduce((a, b) => a + b, 0) || 1;
+  let a0 = -Math.PI / 2;
+  ctx.lineWidth = 7;
+  counts.forEach((n, i) => {
+    if (!n) return;
+    const a1 = a0 + (n / total) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, r - 3.5, a0, a1);
+    ctx.strokeStyle = colors[i];
+    ctx.stroke();
+    a0 = a1;
+  });
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
   ctx.stroke();
-  // The icon's 20-unit box, centred in the badge.
-  const k = 1.9;
-  ctx.translate(size / 2 - 10 * k, size / 2 - 10 * k);
-  ctx.scale(k, k);
-  ctx.lineWidth = 1.6;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#fff';
-  ctx.stroke(new Path2D(path));
-  map.addImage('refinery', ctx.getImageData(0, 0, size, size), { pixelRatio: 2 });
+  map.addImage(id, ctx.getImageData(0, 0, size, size), { pixelRatio: 2 });
 }
 
 /** Cities of the Cities layer, named in the page's language. */

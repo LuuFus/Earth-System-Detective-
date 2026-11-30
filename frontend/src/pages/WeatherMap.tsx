@@ -7,12 +7,12 @@
 //   the forecast hours; a point forecast from Open-Meteo where you click.
 // The weather can be switched on over the Ukraine map. Everything refreshes by itself.
 
-import maplibregl, { type CanvasSource, type GeoJSONSource, type Map as MlMap } from 'maplibre-gl';
+import maplibregl, { type CanvasSource, type GeoJSONSource, type GeoJSONSourceSpecification, type Map as MlMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CountrySearch, type Found } from '../components/CountrySearch';
-import { SmokeMapLayer } from '../components/map/smokeMapLayer';
+import type { SmokeMapLayer } from '../components/map/smokeMapLayer';
 import { SmokeSim, type SmokeSource } from '../components/globe/smoke';
 import { RefineryPlayer, SmokePlayer } from '../components/studio/SmokePlayer';
 import { useLoaded } from '../hooks/useLoaded';
@@ -27,11 +27,10 @@ import { useSmokeText } from '../i18n/smoke';
 import { useNavigate } from 'react-router-dom';
 import { FlowLayer, type Projection } from '../components/globe/flow';
 import { StationLayer, type Stations } from '../components/globe/stations';
-import { addBadgeImage, addFlameImages, linesGeo, addRefineryImage, attacksGeo, bordersGeo, citiesGeo, firesGeo, frontGeo, maskGeo, outlineGeo, refineriesGeo, strikesGeo, warGeo } from '../components/map/geo';
+import { addBadgeImage, addClusterImage, addFlameImages, linesGeo, attacksGeo, bordersGeo, citiesGeo, firesGeo, frontGeo, maskGeo, outlineGeo, refineriesGeo, strikesGeo, warGeo } from '../components/map/geo';
 import { RefineryCard } from '../components/studio/RefineryCard';
 import { RussiaEconomyButton } from '../components/studio/RussiaEconomy';
 import { useStudio } from '../i18n/useStudio';
-import { PATHS } from '../components/studio/Icon';
 import { loadAllRefineries, REFINERY_COLOR, REFINERY_UA_COLOR } from '../data/refineries';
 import { loadWarEvents, WAR_KINDS, warTitle, type WarKind } from '../data/warEvents';
 import { WarEventCard } from '../components/studio/WarEventCard';
@@ -45,6 +44,7 @@ import { Icon, type IconName } from '../components/studio/Icon';
 import { FieldLegend, RadiationLegend, Switch } from '../components/studio/LivePanels';
 import { TopBar } from '../components/TopBar';
 import { JellySlider } from '../components/ui/JellySlider';
+import { Resizer } from '../components/ui/Resizer';
 import { isOld, mergeAir, type AirStation } from '../data/air';
 import { useWaqi, WAQI_TOKEN } from '../data/waqi';
 import { countries } from '../data/countries';
@@ -110,11 +110,13 @@ const UKRAINE_BOUNDS: [[number, number], [number, number]] = [
   [40.3, 52.4],
 ];
 const GIBS3857 = (layer: string) => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg`;
-const LAYER_IDS = (id: string) => [`${id}-fill`, `${id}-line`, `${id}-dot`, `${id}-icon`, `${id}-label`];
+/** The mark of a strike that set something on fire, with its smoke. */
+const STRIKE_FIRE_COLOR = '#d9572b';
+const LAYER_IDS = (id: string) => [`${id}-fill`, `${id}-line`, `${id}-dot`, `${id}-icon`, `${id}-label`, `${id}-cluster`];
 
 /** The fire or city nearest a click, within a few pixels (small markers are hard to hit exactly). */
 function pickAt(map: MlMap, p: { x: number; y: number }) {
-  const layers = ['attacks-icon', 'refineries-icon', 'strikes-dot', 'fires-icon', 'fires-dot', 'cities-dot'].filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+  const layers = ['attacks-cluster', 'attacks-icon', 'refineries-icon', 'strikes-dot', 'fires-icon', 'fires-dot', 'cities-dot'].filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
   if (!layers.length) return null;
   const r = 10;
   const found = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers });
@@ -212,15 +214,20 @@ export default function MapPage() {
     return layer;
   }, [stationsLayer]);
   // Smoke: its state and the canvas part (wind, towns) from the shared hook; the puffs are drawn
-  // on the map's WebGL context (Three.js) by a custom layer, above the map layers.
-  const smokeGl = useMemo(() => new SmokeMapLayer(), []);
+  // on the map's WebGL context (Three.js) by a custom layer, above the map layers. Three.js is a
+  // big download the map needs only once a smoke scene opens: it is fetched then.
+  const smokeGl = useRef<Promise<SmokeMapLayer> | null>(null);
   const smokeTarget = useMemo<{ current: SmokeTarget }>(
     () => ({
       current: {
         show: (layer, centre) => {
-          const m = mapRef.current;
-          if (layer && m && !m.getLayer(smokeGl.id)) m.addLayer(smokeGl);
-          smokeGl.show(layer, centre?.lat, centre?.lon);
+          if (!layer && !smokeGl.current) return;
+          smokeGl.current ??= import('../components/map/smokeMapLayer').then(({ SmokeMapLayer }) => new SmokeMapLayer());
+          void smokeGl.current.then((gl) => {
+            const m = mapRef.current;
+            if (layer && m && !m.getLayer(gl.id)) m.addLayer(gl);
+            gl.show(layer, centre?.lat, centre?.lon);
+          });
         },
         look: ({ box }) => {
           const wide = window.innerWidth > 900;
@@ -228,7 +235,7 @@ export default function MapPage() {
         },
       },
     }),
-    [smokeGl],
+    [],
   );
   const closeSheet = useCallback(() => setSheet(false), []);
   const smoke = useSmoke(smokeTarget, closeSheet, 'weather-map__smoke');
@@ -272,7 +279,13 @@ export default function MapPage() {
       pitchWithRotate: false,
     });
     map.touchZoomRotate.disableRotation();
-    map.on('load', () => setReady(true));
+    // The map is ready for its own layers once its style is: borders and data no longer wait for
+    // every imagery tile in view (the 'load' event), which on a slow line took seconds.
+    // (An inline style can finish before this line runs, so its state is read too; 'load' stays as a fallback.)
+    const onStyle = () => setReady(true);
+    map.once('style.load', onStyle);
+    map.once('load', onStyle);
+    if (map.style?._loaded) onStyle();
     mapRef.current = map;
     el.appendChild(flow.canvas);
     el.appendChild(smokeLayer.canvas);
@@ -343,6 +356,8 @@ export default function MapPage() {
     // OpenStreetMap: the whole map in the OSM style; over relief or satellite it fades in close up
     // for streets and names.
     map.setPaintProperty('osm', 'raster-opacity', style === 'osm' ? 1 : ['interpolate', ['linear'], ['zoom'], 6.5, 0, 8.5, 0.92]);
+    // Invisible there, but still fetched: forty tiles of OpenStreetMap for nothing on every view.
+    map.setLayerZoomRange('osm', style === 'osm' ? 0 : 6.4, 24);
     // Under the weather the map steps back to dark grey so the colours carry the picture.
     const dim = weather && layer !== 'radar';
     map.setPaintProperty('osm', 'raster-saturation', dim || style === 'osm' ? -0.85 : 0);
@@ -449,14 +464,30 @@ export default function MapPage() {
   }, [uaMode, base]);
 
   // ---------- Ukraine layers ----------
-  const setGeo = useCallback(function setGeoLayer(id: string, data: GeoJSON.FeatureCollection | null, add: (map: MlMap) => void) {
+  // A layer's data, or null to hide it. Called before the style is ready, the newest call for each
+  // layer waits for it (an older one, run later, would undo it: the layer would stay hidden). Only the
+  // style must be ready, not its tiles: waiting for "idle" held every layer back until all the
+  // imagery had arrived.
+  const pendingFor = useRef<MlMap | null>(null);
+  const pendingGeo = useRef(new Map<string, { data: GeoJSON.FeatureCollection | null; add: (map: MlMap) => void; source?: Partial<GeoJSONSourceSpecification> }>());
+  const setGeo = useCallback(function setGeoLayer(id: string, data: GeoJSON.FeatureCollection | null, add: (map: MlMap) => void, source?: Partial<GeoJSONSourceSpecification>) {
     const map = mapRef.current;
     if (!map) return;
-    // A layer that arrives while the style is (re)loading waits for it: adding then would throw.
-    if (!map.isStyleLoaded()) {
-      map.once('idle', () => setGeoLayer(id, data, add));
+    if (!map.style || !map.style._loaded) {
+      pendingGeo.current.set(id, { data, add, source });
+      // One wait per map: a map made anew (the page remounted) gets its own.
+      if (pendingFor.current !== map) {
+        pendingFor.current = map;
+        map.once('styledata', () => {
+          pendingFor.current = null;
+          const all = [...pendingGeo.current];
+          pendingGeo.current.clear();
+          for (const [k, v] of all) setGeoLayer(k, v.data, v.add, v.source);
+        });
+      }
       return;
     }
+    pendingGeo.current.delete(id);
     if (!data) {
       for (const l of LAYER_IDS(id)) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', 'none');
       return;
@@ -464,7 +495,7 @@ export default function MapPage() {
     const src = map.getSource(id) as GeoJSONSource | undefined;
     if (src) src.setData(data);
     else {
-      map.addSource(id, { type: 'geojson', data });
+      map.addSource(id, { type: 'geojson', data, ...source });
       add(map);
     }
     for (const l of LAYER_IDS(id)) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', 'visible');
@@ -609,22 +640,23 @@ export default function MapPage() {
     if (!base) return;
     if (!uaMode || !ua.strikes || !warStories) return setGeo('strikes', null, () => undefined);
     setGeo('strikes', strikesGeo(warStories, lang), (map) => {
+      // A flame under its smoke: a strike that set something burning (its smoke can be played).
+      addBadgeImage(map, 'strike-fire', 'smoke', STRIKE_FIRE_COLOR);
       map.addLayer({
         id: 'strikes-dot',
-        type: 'circle',
-        source: 'strikes',
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 7, 9, 11],
-          'circle-color': 'rgba(255,90,60,0.25)',
-          'circle-stroke-color': '#ff5a3c',
-          'circle-stroke-width': 2.5,
-        },
-      });
-      map.addLayer({
-        id: 'strikes-label',
         type: 'symbol',
         source: 'strikes',
-        layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-anchor': 'left', 'text-offset': [1.1, 0], 'text-allow-overlap': false },
+        layout: {
+          'icon-image': 'strike-fire',
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.85, 9, 1.1],
+          'icon-allow-overlap': true,
+          'text-field': ['get', 'label'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 11.5,
+          'text-anchor': 'left',
+          'text-offset': [1.5, 0],
+          'text-optional': true,
+        },
         paint: { 'text-color': '#ffd2c8', 'text-halo-color': '#0b0e14', 'text-halo-width': 1.6 },
       });
     });
@@ -638,8 +670,8 @@ export default function MapPage() {
     if (!base) return;
     if (!uaMode || !ua.refineries || !refineries) return setGeo('refineries', null, () => undefined);
     setGeo('refineries', refineriesGeo(plants, lang), (map) => {
-      addRefineryImage(map, PATHS.refinery, REFINERY_COLOR);
-      addBadgeImage(map, 'refinery-ua', PATHS.refinery, REFINERY_UA_COLOR, '#ff5a3c');
+      addBadgeImage(map, 'refinery', 'refinery', REFINERY_COLOR, '#ff5a3c');
+      addBadgeImage(map, 'refinery-ua', 'refinery', REFINERY_UA_COLOR, '#ff5a3c');
       map.addLayer({
         id: 'refineries-icon',
         type: 'symbol',
@@ -669,28 +701,64 @@ export default function MapPage() {
     if (!base) return;
     if (!uaMode || !ua.attacks || !warEvents) return setGeo('attacks', null, () => undefined);
     const list = warEvents.events;
-    setGeo('attacks', attacksGeo(list, (i) => warTitle(list[i], lang, (d) => studio.war.wave(whenText({ from: d }, lang)))), (map) => {
-      for (const k of Object.keys(WAR_KINDS) as WarKind[]) addBadgeImage(map, `war-${k}`, PATHS[WAR_KINDS[k].icon], WAR_KINDS[k].color);
-      map.addLayer({
-        id: 'attacks-icon',
-        type: 'symbol',
-        source: 'attacks',
-        layout: {
-          'icon-image': ['concat', 'war-', ['get', 'kind']],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.75, 9, 1.1],
-          'icon-allow-overlap': true,
-          'symbol-sort-key': ['get', 'order'],
-          'text-field': ['step', ['zoom'], '', 7, ['get', 'title']],
-          'text-font': ['Noto Sans Bold'],
-          'text-size': 11,
-          'text-anchor': 'left',
-          'text-offset': [1.3, 0],
-          'text-optional': true,
-          'text-max-width': 14,
-        },
-        paint: { 'text-color': '#ffe1e6', 'text-halo-color': '#0b0e14', 'text-halo-width': 1.6 },
-      });
-    });
+    const kinds = Object.keys(WAR_KINDS) as WarKind[];
+    const colors = kinds.map((k) => WAR_KINDS[k].color);
+    setGeo(
+      'attacks',
+      attacksGeo(list, (i) => warTitle(list[i], lang, (d) => studio.war.wave(whenText({ from: d }, lang)))),
+      (map) => {
+        for (const k of kinds) addBadgeImage(map, `war-${k}`, WAR_KINDS[k].icon, WAR_KINDS[k].color);
+        // A group's ring: drawn when the map first asks for it, one image a mix of kinds.
+        map.on('styleimagemissing', (e: { id: string }) => {
+          const m = /^war-group-(\d+)-(\d+)-(\d+)$/.exec(e.id);
+          if (m) addClusterImage(map, e.id, [Number(m[1]), Number(m[2]), Number(m[3])], colors);
+        });
+        // Far out, events close together become one ring with their number; closer, each its badge.
+        map.addLayer({
+          id: 'attacks-cluster',
+          type: 'symbol',
+          source: 'attacks',
+          filter: ['has', 'point_count'],
+          layout: {
+            'icon-image': ['concat', 'war-group-', ['to-string', ['get', 'mass']], '-', ['to-string', ['get', 'strike']], '-', ['to-string', ['get', 'crime']]],
+            'icon-size': ['interpolate', ['linear'], ['get', 'point_count'], 2, 0.78, 10, 0.95, 40, 1.15],
+            'icon-allow-overlap': true,
+            'text-field': ['get', 'point_count_abbreviated'],
+            'text-font': ['Noto Sans Bold'],
+            'text-size': ['interpolate', ['linear'], ['get', 'point_count'], 2, 12, 40, 14],
+            'text-allow-overlap': true,
+          },
+          paint: { 'text-color': '#ffffff' },
+        });
+        map.addLayer({
+          id: 'attacks-icon',
+          type: 'symbol',
+          source: 'attacks',
+          filter: ['!', ['has', 'point_count']],
+          layout: {
+            'icon-image': ['concat', 'war-', ['get', 'kind']],
+            // A massive attack's badge is the biggest.
+            'icon-size': ['interpolate', ['linear'], ['zoom'], 4, ['case', ['==', ['get', 'kind'], 'mass'], 0.95, 0.82], 9, ['case', ['==', ['get', 'kind'], 'mass'], 1.2, 1.05]],
+            'icon-allow-overlap': true,
+            'symbol-sort-key': ['get', 'order'],
+            'text-field': ['step', ['zoom'], '', 7, ['get', 'title']],
+            'text-font': ['Noto Sans Bold'],
+            'text-size': 11,
+            'text-anchor': 'left',
+            'text-offset': [1.4, 0],
+            'text-optional': true,
+            'text-max-width': 14,
+          },
+          paint: { 'text-color': '#ffe1e6', 'text-halo-color': '#0b0e14', 'text-halo-width': 1.6 },
+        });
+      },
+      {
+        cluster: true,
+        clusterRadius: 38,
+        clusterMaxZoom: 7,
+        clusterProperties: Object.fromEntries(kinds.map((k) => [k, ['+', ['case', ['==', ['get', 'kind'], k], 1, 0]]])),
+      },
+    );
   }, [base, uaMode, ua.attacks, warEvents, lang, setGeo, studio.war]);
 
   // The air station card open (its station and where it shows).
@@ -720,7 +788,7 @@ export default function MapPage() {
         id: 'fires-dot',
         type: 'circle',
         source: 'fires',
-        maxzoom: 7.5,
+        maxzoom: 5.5,
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, ['interpolate', ['linear'], ['get', 'frp'], 0, 1.5, 100, 3], 7.5, ['interpolate', ['linear'], ['get', 'frp'], 0, 3.6, 100, 7]],
           'circle-color': ['interpolate', ['linear'], ['get', 'age'], 0, '#fff3b0', 6, '#ff9f1a', 24, '#ff5a1a', 48, '#b3261e'],
@@ -734,10 +802,11 @@ export default function MapPage() {
         id: 'fires-icon',
         type: 'symbol',
         source: 'fires',
-        minzoom: 7.5,
+        minzoom: 5.5,
         layout: {
           'icon-image': ['step', ['get', 'age'], 'flame-0', 6, 'flame-1', 24, 'flame-2'],
-          'icon-size': ['interpolate', ['linear'], ['get', 'frp'], 0, 0.75, 30, 0.95, 300, 1.3],
+          // Small flames over a region, full ones close up; the strongest fires the biggest.
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 5.5, ['interpolate', ['linear'], ['get', 'frp'], 0, 0.45, 30, 0.6, 300, 0.85], 8, ['interpolate', ['linear'], ['get', 'frp'], 0, 0.75, 30, 0.95, 300, 1.3]],
           'icon-anchor': 'bottom',
           'icon-allow-overlap': true,
           'symbol-sort-key': ['get', 'frp'],
@@ -1089,6 +1158,14 @@ export default function MapPage() {
       const hit = pickAt(map, e.point);
       if (hit?.layer.id === 'refineries-icon') return pickRef.current.onRefinery(String(hit.properties?.id));
       if (hit?.layer.id === 'attacks-icon') return pickRef.current.onWar(String(hit.properties?.id));
+      if (hit?.layer.id === 'attacks-cluster' && hit.geometry.type === 'Point') {
+        const at = hit.geometry.coordinates as [number, number];
+        void (map.getSource('attacks') as GeoJSONSource)
+          .getClusterExpansionZoom(Number(hit.properties?.cluster_id))
+          .then((z) => map.easeTo({ center: at, zoom: Math.min(z + 0.3, 9), duration: 600 }))
+          .catch(() => undefined);
+        return;
+      }
       if (hit?.layer.id === 'strikes-dot') {
         const story = pickRef.current.warStories?.find((s) => s.id === hit.properties?.id);
         if (story) pickRef.current.onStrike(story);
@@ -1459,6 +1536,7 @@ export default function MapPage() {
       <TopBar back view="2d" center={<CountrySearch onFound={onFound} />} />
 
       <aside className={`wm-layers${sheet ? ' wm-layers--open' : ''}`} aria-label={uaMode ? m.titleUkraine : w.title}>
+        <Resizer name="wm-panel" edge="left" min={250} maxShare={0.45} label={studio.flyout.resize} host=".weather-map" />
         <div className="wm-modes" role="group">
           <button type="button" aria-pressed={uaMode} onClick={() => setMode('ukraine')}>
             <Icon name="ukraine" size={16} />

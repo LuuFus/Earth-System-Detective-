@@ -11,6 +11,8 @@ import { radLabel } from '../../data/radiation';
 import { useI18n } from '../../i18n/I18n';
 import { popShort, usePlacesText } from '../../i18n/places';
 import { Icon } from './Icon';
+import { Resizer } from '../ui/Resizer';
+import { useStudio } from '../../i18n/useStudio';
 import { OccupationBadge } from './OccupationBadge';
 
 
@@ -25,6 +27,7 @@ type Props = {
 export function CityCard({ place, manifest, onCompare, onWeather, onClose }: Props) {
   const { lang } = useI18n();
   const t = usePlacesText().card;
+  const studio = useStudio();
   const [, pin] = useMyCity();
   const [now, setNow] = useState<{ key: string; aqi?: Measure; rad?: Measure; fires?: Measure }>({ key: '' });
   const key = `${place.lat},${place.lon}`;
@@ -49,6 +52,7 @@ export function CityCard({ place, manifest, onCompare, onWeather, onClose }: Pro
 
   return (
     <section className="place-card" aria-label={place.name[lang]}>
+      <Resizer name="card" edge="left" min={300} maxShare={0.55} label={studio.flyout.resize} host=".studio, .weather-map" />
       <header className="place-card__head">
         <div>
           <p className="place-card__kind">

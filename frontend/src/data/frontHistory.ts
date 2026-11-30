@@ -3,7 +3,7 @@
 // once (occupied area, plus what was captured and liberated in the last weeks, fading with age),
 // and the picture between two weeks is a cross-dissolve of the two.
 
-import type { Box } from '../components/globe/tiles';
+import type { Box } from '../components/globe/sources';
 
 export type OccFrame = {
   date: string;

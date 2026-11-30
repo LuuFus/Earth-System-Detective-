@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { OCC_COLORS, OCC_EVENTS, TRAIL, frameAt, type OccHistory } from '../../data/frontHistory';
 import { whenText } from '../../data/hints';
 import { WAR_KINDS, warTitle, type WarEvent } from '../../data/warEvents';
+import { GlyphBadge } from '../glyphs';
 import { useStudio } from '../../i18n/useStudio';
 import { useI18n } from '../../i18n/I18n';
 import { useLiveText } from '../../i18n/live';
@@ -154,9 +155,7 @@ export function OccupationPlayer({ history, onPos, onClose, className = '', even
             {shownEvents.map((e) => (
               <li key={e.id}>
                 <button type="button" className="occ-event" onClick={() => openEvent(e)}>
-                  <span className="kind-badge" style={{ ['--hint' as string]: WAR_KINDS[e.kind].color, width: 20, height: 20 }} aria-hidden="true">
-                    <Icon name={WAR_KINDS[e.kind].icon} size={11} />
-                  </span>
+                  <GlyphBadge name={WAR_KINDS[e.kind].icon} color={WAR_KINDS[e.kind].color} size={20} />
                   <span className="occ-event__title">{titleOf(e)}</span>
                   {e.deaths !== undefined && e.deaths > 0 && <span className="occ-event__dead">{war.dead}: {nf.format(e.deaths)}</span>}
                 </button>

@@ -3,7 +3,7 @@
 // - the front line from DeepState (deepstatemap.live), with every published version since 2022;
 // - fire stories built by backend/fires/build_fire_stories.py from NASA FIRMS archives.
 
-import type { Box } from '../components/globe/tiles';
+import type { Box } from '../components/globe/sources';
 
 // ---------- air quality (SaveEcoBot) ----------
 

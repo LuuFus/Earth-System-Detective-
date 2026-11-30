@@ -15,9 +15,21 @@ export type EconomySeries = {
   source: { title: string; url: string };
 };
 
+/** A monthly series: [YYYY-MM, value]. */
+export type MonthlySeries = { id: 'rub' | 'brent'; title: Text; unit: string; points: [string, number][]; source: { title: string; url: string } };
+
+export type EconomyPhoto = { src: string; page: string; author: string; license: string; caption?: string };
+
 export type RussiaEconomy = {
   built: string;
   series: EconomySeries[];
+  /** The rouble and oil, a value a month. */
+  monthly?: MonthlySeries[];
+  /** Ukraine's strikes on Russian refineries each month: [YYYY-MM, strikes]. */
+  strikes?: [string, number][];
+  /** The World Bank's forecast of GDP growth for the years after the last measured one. */
+  forecast?: { gdp?: [number, number][]; published?: string; source?: { title: string; url: string } };
+  photos?: EconomyPhoto[];
   text: Record<'uk' | 'en', { title: string; url: string; text: string }[]>;
 };
 

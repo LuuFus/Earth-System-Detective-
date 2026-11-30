@@ -597,7 +597,9 @@ const uk = {
       weather: 'Погода',
       ukraine: 'Україна',
       maps: 'Карти',
+      press: 'Фото ЗМІ',
     },
+    pressNote: 'Фото з репортажів про удари по нафтопереробних заводах, з дозволу видань; кожне фото на сайті веде до свого матеріалу.',
     disclaimer: 'Це не офіційний сайт NASA чи інших джерел. NASA не схвалює й не підтримує цей проєкт.',
   },
 };
@@ -1196,7 +1198,9 @@ const en: LiveText = {
       weather: 'Weather',
       ukraine: 'Ukraine',
       maps: 'Maps',
+      press: 'Press photos',
     },
+    pressNote: 'Photos from reports on the strikes on oil refineries, with the outlets’ permission; each photo on the site leads to its report.',
     disclaimer: 'This is not an official website of NASA or any other source. NASA does not endorse or support this project.',
   },
 };

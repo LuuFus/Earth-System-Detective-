@@ -6,21 +6,130 @@
 import { useState } from 'react';
 import { loadCities, nearestCity } from '../../data/cities';
 import { whenText } from '../../data/hints';
-import { loadWarDetail, loadWeapons, WAR_KINDS, warTitle, type WarEvent } from '../../data/warEvents';
+import { loadWarDetail, loadWeapons, WAR_KINDS, warTitle, type AirForceReport, type WarEvent, type Weapons } from '../../data/warEvents';
+import { GlyphBadge } from '../glyphs';
 import { PhotoSlider, TargetMap } from './EventMedia';
 import { useLoaded } from '../../hooks/useLoaded';
 import { useI18n } from '../../i18n/I18n';
 import { useStudio } from '../../i18n/useStudio';
 import { EventFull, FullButton } from './EventFull';
-import { Icon, type IconName } from './Icon';
+import { Icon } from './Icon';
 import { WeaponList } from './WeaponList';
+import { Resizer } from '../ui/Resizer';
 
 export function WarKindBadge({ event, size = 34 }: { event: WarEvent; size?: number }) {
   const k = WAR_KINDS[event.kind];
+  return <GlyphBadge name={k.icon} color={k.color} size={size} />;
+}
+
+/** "2026-06-01 18:00" → "1 черв., 18:00"; a day alone → "16 груд. 2022". */
+function reportTime(s: string, lang: 'uk' | 'en', withYear: boolean): string {
+  const [d, t] = s.split(' ');
+  const [y, m, day] = d.split('-').map(Number);
+  const date = new Date(y, m - 1, day, ...(t ? t.split(':').map(Number) : [12, 0]));
+  return new Intl.DateTimeFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), ...(t ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(date);
+}
+
+/**
+ * What the Air Force reported for the attack: each model launched and shot down, the totals of
+ * drones and missiles, the places hit, and the reports themselves.
+ */
+function AirForceBlock({ af, weapons, compact }: { af: AirForceReport; weapons: Weapons | null; compact?: boolean }) {
+  const { lang } = useI18n();
+  const t = useStudio().war.af;
+  const nf = new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB');
+  const name = (line: AirForceReport['lines'][number]) =>
+    [...line.w.map((id) => weapons?.weapons.find((w) => w.id === id)?.name[lang] ?? id), ...(line.names ?? []).map((n) => n[lang])].join(' + ') || line.model;
+  const sameDay = af.from.slice(0, 10) === af.to.slice(0, 10);
+  const when = t.window(reportTime(af.from, lang, sameDay || af.from.length <= 10), reportTime(af.to, lang, true));
+  const lost = af.drones[2] + af.missiles[2];
+  const Heading = compact ? 'h3' : 'h2';
   return (
-    <span className="kind-badge" style={{ ['--hint' as string]: k.color, width: size, height: size }} aria-hidden="true">
-      <Icon name={k.icon as IconName} size={Math.round(size * 0.52)} />
-    </span>
+    <section className="af">
+      <Heading>{t.title}</Heading>
+      <p className="af__when">{when}</p>
+      <table className="af__table">
+        <thead>
+          <tr>
+            <th scope="col">{t.model}</th>
+            <th scope="col">{t.launched}</th>
+            <th scope="col">{t.down}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {af.lines.map((l) => (
+            <tr key={l.model}>
+              <th scope="row">{name(l)}</th>
+              <td>{nf.format(l.launched)}</td>
+              <td>{nf.format(l.destroyed)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          {af.drones[0] > 0 && (
+            <tr>
+              <th scope="row">{t.drones}</th>
+              <td>{nf.format(af.drones[0])}</td>
+              <td>{nf.format(af.drones[1])}</td>
+            </tr>
+          )}
+          {af.missiles[0] > 0 && (
+            <tr>
+              <th scope="row">{t.missiles}</th>
+              <td>{nf.format(af.missiles[0])}</td>
+              <td>{nf.format(af.missiles[1])}</td>
+            </tr>
+          )}
+        </tfoot>
+      </table>
+      {(lost > 0 || af.hits) && (
+        <p className="af__hits">
+          {[lost > 0 && t.lost(nf.format(lost)), af.hits && t.hits(af.hits), af.debris && t.debris(af.debris)].filter(Boolean).join('; ')}
+        </p>
+      )}
+      <p className="legend__src">
+        {af.sources.map((url, i) => (
+          <span key={url}>
+            {i > 0 && ' · '}
+            <a href={url} target="_blank" rel="noreferrer">
+              {af.sources.length > 1 ? `${t.report(1)} ${i + 1}` : t.report(1)}
+            </a>
+          </span>
+        ))}
+        {af.sources.length > 0 && ' · '}
+        {t.note}
+      </p>
+    </section>
+  );
+}
+
+/** What the account says the attack did to the power grid, with the regions it names. */
+function EnergyBlock({ energy, compact }: { energy: NonNullable<WarEvent['energy']>; compact?: boolean }) {
+  const { lang } = useI18n();
+  const t = useStudio().war.energy;
+  const lines = energy[lang] ?? energy.en ?? energy.uk ?? [];
+  if (!lines.length) return null;
+  const Heading = compact ? 'h3' : 'h2';
+  return (
+    <section className="energy">
+      <Heading>
+        <Icon name="bulb" size={16} /> {t.title}
+      </Heading>
+      <ul className="energy__list">
+        {lines.slice(0, compact ? 2 : 4).map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      {energy.regions && energy.regions.length > 0 && (
+        <p className="energy__regions" aria-label={t.regions}>
+          {energy.regions.map((r) => (
+            <span key={r.en} className="chip">
+              {r[lang]}
+            </span>
+          ))}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -29,15 +138,17 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
   const s = useStudio();
   const t = s.war;
   const [full, setFull] = useState(false);
-  const weapons = useLoaded(loadWeapons, event.weapons.length > 0);
+  const weapons = useLoaded(loadWeapons, event.weapons.length > 0 || !!event.af);
   // The long account: fetched with the card, so the full page opens at once.
   const detail = useLoaded(() => loadWarDetail(event.id), true, event.id);
+  // A strike's own map in the card: where it hit and where it came from.
+  const flights = !!detail && (event.kind === 'mass' || (event.kind === 'strike' && !!detail.launches?.length));
   const cities = useLoaded(loadCities);
   const nf = new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB');
   const when = whenText({ from: event.date }, lang);
   const title = warTitle(event, lang, (d) => t.wave(whenText({ from: d }, lang)));
   const near = cities && !event.wide ? nearestCity(cities, event.lat, event.lon, 40) : null;
-  const where = event.wide ? t.acrossUkraine : near ? (near.km < 8 ? near.city[lang] : lang === 'uk' ? `${near.city.uk} (за ${Math.round(near.km)} км)` : `${near.city.en} (${Math.round(near.km)} km away)`) : event.place;
+  const where = event.wide ? (event.mainPlace ? t.hardest(event.mainPlace[lang]) : t.acrossUkraine) : near ? (near.km < 8 ? near.city[lang] : lang === 'uk' ? `${near.city.uk} (за ${Math.round(near.km)} км)` : `${near.city.en} (${Math.round(near.km)} km away)`) : event.place;
   const num = (n: number, min?: boolean) => (min ? t.atLeast(nf.format(n)) : nf.format(n));
   const text = event.text[lang] ?? event.text.en;
   const english = lang === 'uk' && !event.text.uk && !!event.text.en;
@@ -91,6 +202,12 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
           <dd>{[event.missiles && `${t.missiles}: ${nf.format(event.missiles)}`, event.drones && `${t.drones}: ${nf.format(event.drones)}`].filter(Boolean).join(' · ')}</dd>
         </div>
       )}
+      {event.af && (event.af.drones[1] > 0 || event.af.missiles[1] > 0) && (
+        <div>
+          <dt>{t.af.down}</dt>
+          <dd>{[event.af.missiles[1] > 0 && `${t.missiles}: ${nf.format(event.af.missiles[1])}`, event.af.drones[1] > 0 && `${t.drones}: ${nf.format(event.af.drones[1])}`].filter(Boolean).join(' · ')}</dd>
+        </div>
+      )}
     </dl>
   );
 
@@ -127,7 +244,9 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
         </section>
       )}
       {!story.length && text && <p>{text}</p>}
-      <TargetMap title={event.route ? t.routeTitle : t.mapTitle} main={event} targets={detail?.targets ?? []} wide={event.wide} route={event.route} launches={detail?.launches} />
+      {event.af && <AirForceBlock af={event.af} weapons={weapons} />}
+      {event.energy && <EnergyBlock energy={event.energy} />}
+      <TargetMap title={event.route ? t.routeTitle : event.kind === 'crime' ? t.mapTitle : t.mapFlights} main={event} targets={detail?.targets ?? []} wide={event.wide} route={event.route} launches={detail?.launches} />
       <section>
         <h2>{t.weapons}</h2>
         {event.weapons.length === 0 && <p className="note">{t.noWeapons}</p>}
@@ -166,6 +285,9 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
           {lang === 'uk' && event.translated && <p className="note">{t.translated}</p>}
         </div>
       )}
+      {flights && <TargetMap compact title={t.mapFlights} main={event} targets={detail?.targets ?? []} wide={event.wide} route={event.route} launches={detail?.launches} />}
+      {event.af && <AirForceBlock compact af={event.af} weapons={weapons} />}
+      {event.energy && <EnergyBlock compact energy={event.energy} />}
       <div>
         <h3>{t.weapons}</h3>
         {event.weapons.length === 0 && <p className="note">{t.noWeapons}</p>}
@@ -192,6 +314,7 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
 
   return (
     <section className="hint-card war-card" role="dialog" aria-labelledby={`war-${event.id}`}>
+      <Resizer name="card" edge="left" min={320} maxShare={0.55} label={s.flyout.resize} host=".studio, .weather-map" />
       {photo}
       <header className="hint-card__head">
         <WarKindBadge event={event} />

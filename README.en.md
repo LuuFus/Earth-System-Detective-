@@ -477,6 +477,16 @@ collect the data and publish it as files.
 - `build_war_details.py` — each strike's full account: the article's sections, photos, the places with
   coordinates and the sources; translations for events with no Ukrainian article are in
   `backend/war/war_translations_uk.json`.
+- `build_refinery_photos.py` — a picture of every refinery: the plant's Commons photo (or a cloud-free
+  Sentinel-2 view from EOX on the site), the photos of the news reports on each strike (with the outlets'
+  permission; the outlets are listed in Sources), and for each fire day the clearest of NASA's five
+  daily imagers. Run after `build_refineries.py`.
+- `build_air_force.py` — the Ukrainian Air Force reports for every massive attack (the dataset
+  "Massive Missile Attacks on Ukraine", Petro Ivaniuk, Kaggle, CC BY-NC-SA 4.0): missiles and drones of
+  each model launched and shot down, hits, launch sites; the towns the account names on the map, and
+  the mark of a nationwide attack on the town hit hardest; usual launch areas (dashed, approximate)
+  where the reports say nothing; sentences about the power grid; monthly totals (`air-force.json`).
+  Run after `build_war_details.py`.
 - `backend/news/build_news_details.py` — the same for nature news: sections, photos and facts.
 - `build_refinery_texts.py` — what happened at each Russian refinery: the plant in two sentences and
   Wikipedia's sentences about each strike's day (run after `build_refineries.py`).

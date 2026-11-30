@@ -13,6 +13,44 @@ import { EventFull, FullButton } from './EventFull';
 import { Icon } from './Icon';
 import { WeaponList } from './WeaponList';
 import { RefineryFire } from './RefineryFire';
+import { PhotoSlider } from './EventMedia';
+import { GlyphBadge } from '../glyphs';
+
+/** The plant seen from above in a cloud-free Sentinel-2 mosaic (EOX s2cloudless 2023), about 10 × 7 km. */
+function cloudFreeUrl(lat: number, lon: number): string {
+  const [dLat, dLon] = [0.032, 0.05 / Math.max(0.35, Math.cos((lat * Math.PI) / 180)) * 0.6];
+  const bbox = [lon - dLon, lat - dLat, lon + dLon, lat + dLat].map((v) => v.toFixed(4)).join(',');
+  return `https://tiles.maps.eox.at/wms?service=WMS&request=GetMap&version=1.1.1&layers=s2cloudless-2023&styles=&srs=EPSG:4326&bbox=${bbox}&width=960&height=640&format=image/jpeg`;
+}
+
+/** The plant's own picture: its Commons photo, else the plant from space on a clear day; every plant has one. */
+function PlantPicture({ refinery }: { refinery: Refinery }) {
+  const t = useStudio().refinery;
+  if (refinery.photo) {
+    return (
+      <figure className="hint-card__photo">
+        <img src={refinery.photo.src} alt="" loading="lazy" />
+        <figcaption>
+          <a href={refinery.photo.page} target="_blank" rel="noreferrer">
+            {t.plantPhoto(refinery.photo.author, refinery.photo.license)}
+          </a>
+        </figcaption>
+      </figure>
+    );
+  }
+  return (
+    <figure className="hint-card__photo ref-plant">
+      <img src={cloudFreeUrl(refinery.lat, refinery.lon)} alt="" loading="lazy" />
+      {!refinery.approx && <span className="ref-sat__plant" aria-hidden="true" />}
+      <figcaption>
+        <a href="https://s2maps.eu" target="_blank" rel="noreferrer">
+          {t.plantSat}
+        </a>
+      </figcaption>
+    </figure>
+  );
+}
+import { Resizer } from '../ui/Resizer';
 
 export function RefineryCard({ refinery, data, onClose, onSmoke }: { refinery: Refinery; data: Refineries; onClose: () => void; onSmoke?: (strike: Strike) => void }) {
   const { lang } = useI18n();
@@ -24,6 +62,7 @@ export function RefineryCard({ refinery, data, onClose, onSmoke }: { refinery: R
   const [fireOf, setFireOf] = useState<string | null>(null);
   const nf = new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: 1 });
   const list = strikesNewestFirst(refinery);
+  const newsPhotos = list.flatMap((s) => (s.photos ?? []).map((p) => ({ src: p.src, page: p.page, author: p.work, license: '', caption: `${whenText({ from: s.date }, lang)} · ${p.title ?? ''}` })));
   const checked = list.filter((s) => s.seen !== undefined);
   const seenCount = checked.filter((s) => s.seen).length;
 
@@ -37,8 +76,15 @@ export function RefineryCard({ refinery, data, onClose, onSmoke }: { refinery: R
     return t.seen(s.seen.pixels, nf.format(s.seen.mw), whenText({ from: s.seen.date }, lang));
   };
 
-  const body = (
+  const body = (full_: boolean) => (
     <>
+      {full_ && <PlantPicture refinery={refinery} />}
+      {!full_ && (
+        <button type="button" className="chip-btn war__more" onClick={() => setFull(true)}>
+          <Icon name="expand" size={15} />
+          {t.details}
+        </button>
+      )}
       <dl className="hint-card__meta">
         <div>
           <dt>{t.where}</dt>
@@ -65,6 +111,13 @@ export function RefineryCard({ refinery, data, onClose, onSmoke }: { refinery: R
         </p>
       )}
       {list.length > 0 ? <p className="note">{t.summary(list.length, checked.length, seenCount)}</p> : <p className="note">{t.noDated}</p>}
+      {full_ && newsPhotos.length > 0 && (
+        <section>
+          <h2>{t.newsPhotos}</h2>
+          <PhotoSlider photos={newsPhotos} />
+          <p className="legend__src">{t.newsPhotosNote}</p>
+        </section>
+      )}
       <ol className="refinery__strikes">
         {list.map((s) => (
           <li key={s.date}>
@@ -76,6 +129,16 @@ export function RefineryCard({ refinery, data, onClose, onSmoke }: { refinery: R
               </span>
             )}
             {satellite(s) && <span className={`refinery__sat${s.seen ? ' refinery__sat--seen' : ''}`}>{satellite(s)}</span>}
+            {s.photos && s.photos.length > 0 && (
+              <span className="ref-news">
+                {s.photos.map((p) => (
+                  <a key={p.src} href={p.page} target="_blank" rel="noreferrer" className="ref-news__pic" title={p.title}>
+                    <img src={p.src} alt={p.title ?? ''} loading="lazy" />
+                    <span>{t.newsPhoto(p.work)}</span>
+                  </a>
+                ))}
+              </span>
+            )}
             {!s.month && !refinery.approx && (
               <button type="button" className="chip-btn ref-fire__open" aria-expanded={fireOf === s.date} onClick={() => setFireOf((d) => (d === s.date ? null : s.date))}>
                 {fireOf === s.date ? t.fireHide : s.seen ? t.fireShow : t.viewShow}
@@ -123,10 +186,10 @@ export function RefineryCard({ refinery, data, onClose, onSmoke }: { refinery: R
 
   return (
     <section className="hint-card refinery-card" role="dialog" aria-labelledby={`ref-${refinery.id}`}>
+      <Resizer name="card" edge="left" min={320} maxShare={0.55} label={studio.flyout.resize} host=".studio, .weather-map" />
+      <PlantPicture refinery={refinery} />
       <header className="hint-card__head">
-        <span className="kind-badge" style={{ ['--hint' as string]: refineryColor(refinery), width: 34, height: 34 }} aria-hidden="true">
-          <Icon name="refinery" size={18} />
-        </span>
+        <GlyphBadge name="refinery" color={refineryColor(refinery)} size={34} />
         <div>
           <p className="refinery__kicker">{kind}</p>
           <h2 className="hint-card__title" id={`ref-${refinery.id}`}>
@@ -140,10 +203,10 @@ export function RefineryCard({ refinery, data, onClose, onSmoke }: { refinery: R
       </header>
       {full && (
         <EventFull kicker={kind} title={refinery.name[lang]} onBack={() => setFull(false)}>
-          {body}
+          {body(true)}
         </EventFull>
       )}
-      <div className="hint-card__body">{body}</div>
+      <div className="hint-card__body">{body(false)}</div>
     </section>
   );
 }

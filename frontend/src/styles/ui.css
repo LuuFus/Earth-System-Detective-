@@ -3701,7 +3701,7 @@ input:disabled + .switch__track {
 
 .globe__hint {
   display: grid;
-  justify-items: center;
+  place-items: center;
   padding: 0;
   border: 0;
   background: none;
@@ -3709,12 +3709,10 @@ input:disabled + .switch__track {
   pointer-events: auto;
 }
 
-.globe__hint::after {
-  content: '';
-  width: 2px;
-  height: 8px;
-  background: var(--hint);
-  box-shadow: 0 0 0 1px rgb(4 6 11 / 0.6);
+/* A round badge, its middle on the place: the kind's colour, a white ring, a filled glyph. */
+.globe__hint-badge,
+.globe__hint-count {
+  grid-area: 1 / 1;
 }
 
 .globe__hint-badge {
@@ -3725,19 +3723,52 @@ input:disabled + .switch__track {
   border: 2px solid #fff;
   border-radius: 50%;
   background: var(--hint);
-  box-shadow: 0 3px 10px rgb(0 0 0 / 0.5);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.55);
   color: #fff;
   transition: transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
 }
 
+.globe__hint--big .globe__hint-badge {
+  width: 34px;
+  height: 34px;
+}
+
+.globe__hint--big .globe__hint-badge svg {
+  width: 21px;
+  height: 21px;
+}
+
 .globe__hint:hover .globe__hint-badge,
 .globe__hint:focus-visible .globe__hint-badge {
-  transform: scale(1.18);
+  transform: scale(1.15);
+}
+
+/* A group of events close together: a dark disc ringed in the colours of its kinds, with its number. */
+.globe__hint-count {
+  display: none;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.globe__hint--group .globe__hint-count {
+  display: block;
+}
+
+.globe__hint--group .globe__hint-badge {
+  width: 36px;
+  height: 36px;
+  background: radial-gradient(circle, #15171c 0 12px, transparent 12.5px), var(--ring, var(--hint));
+  animation: none;
+}
+
+.globe__hint--group .globe__hint-badge svg {
+  display: none;
 }
 
 .globe__hint--layer .globe__hint-badge {
-  width: 32px;
-  height: 32px;
   animation: hint-pulse 2.4s ease-out infinite;
 }
 
@@ -3753,13 +3784,18 @@ input:disabled + .switch__track {
   }
 }
 
-.kind-badge {
+.kind-badge,
+.glyph-badge {
   display: inline-grid;
   flex: none;
   place-items: center;
   border-radius: 50%;
   background: var(--hint);
   color: #fff;
+}
+
+.glyph-badge {
+  box-shadow: 0 0 0 1.5px #fff, 0 1px 4px rgb(0 0 0 / 0.45);
 }
 
 .hint-preview {
@@ -4603,19 +4639,168 @@ input:disabled + .switch__track {
   stroke-width: 0;
 }
 
-.target-map__launch line {
-  stroke: #ff2d55;
-  stroke-width: 2.2;
+/* Where they flew from: drones orange, missiles red, both in between; a usual (not reported) launch
+   area dashed, with a hollow mark. */
+/* Validated together on the map's dark ground (dataviz validator: lightness band, CVD ΔE ≥ 12). */
+.target-map__launch,
+.af-months {
+  --flight-drone: #c4880e;
+  --flight-missile: #c41a40;
+  --flight-both: #8f74e0;
+}
+
+.target-map__launch {
+  --flight: var(--flight-missile);
+}
+
+.target-map__launch--drone {
+  --flight: var(--flight-drone);
+}
+
+.target-map__launch--both {
+  --flight: var(--flight-both);
+}
+
+.target-map__launch path {
+  fill: none;
+  stroke: var(--flight);
+  stroke-width: 2.4;
   stroke-linecap: round;
 }
 
-.target-map__launch--far line {
+.target-map__launch--far path {
   stroke-dasharray: 6 5;
 }
 
-.target-map__launch rect,
+.target-map__launch--approx path {
+  stroke-width: 1.8;
+  stroke-dasharray: 2 5;
+  opacity: 0.85;
+}
+
+.target-map__launch rect {
+  fill: var(--flight);
+}
+
+.target-map__launch--approx rect {
+  fill: #0e1420;
+  stroke: var(--flight);
+  stroke-width: 2;
+}
+
 .target-map__head {
-  fill: #ff2d55;
+  fill: #c41a40;
+}
+
+.target-map__head--drone {
+  fill: #c4880e;
+}
+
+.target-map__head--both {
+  fill: #8f74e0;
+}
+
+.target-map--compact svg {
+  max-height: 34svh;
+}
+
+.target-map__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 4px;
+}
+
+.target-map__swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+}
+
+.target-map__swatch::before {
+  content: '';
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: #c41a40;
+}
+
+.target-map__swatch--drone::before {
+  background: #c4880e;
+}
+
+.target-map__swatch--both::before {
+  background: #8f74e0;
+}
+
+/* The Air Force's report in an event's card. */
+.af h2,
+.af h3,
+.energy h2,
+.energy h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.af__when {
+  margin: 0 0 6px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.af__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.af__table th,
+.af__table td {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  font-weight: 400;
+}
+
+.af__table th[scope='row'],
+.af__table thead th:first-child {
+  padding-right: 8px;
+  text-align: left;
+}
+
+.af__table thead th {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.af__table tfoot th,
+.af__table tfoot td {
+  border-bottom: 0;
+  font-weight: 600;
+}
+
+.af__hits {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.energy__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-sm);
+}
+
+.energy__regions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
 }
 
 .target-map__launch-name {
@@ -4680,11 +4865,13 @@ input:disabled + .switch__track {
 
 .weapon__icon {
   display: grid;
+  flex: none;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   background: #ff2d55;
+  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.9);
   color: #fff;
 }
 
@@ -5567,7 +5754,7 @@ details[open] > summary {
 }
 
 .wm-layers {
-  width: 250px;
+  width: 300px;
   max-height: calc(100svh - var(--gutter) * 2 - 44px - var(--space-3) - 200px);
   overflow-y: auto;
 }
@@ -7218,13 +7405,18 @@ a.chip-btn {
   height: 12px;
   border-radius: 6px;
 }
+.smoke-key--smoke,
+.smoke-key--fire {
+  display: grid;
+  place-items: center;
+  height: 18px;
+}
 .smoke-key--smoke {
-  background: radial-gradient(circle at 35% 40%, #9b958e, #4a443f 70%, transparent 72%);
+  color: #8f8a84;
 }
 .smoke-key--fire {
-  border-radius: 50%;
-  width: 12px;
-  background: radial-gradient(circle, #fff4be 0 25%, #ff9628 55%, transparent 72%);
+  color: #ff8a1f;
+  filter: drop-shadow(0 0 3px rgb(255 160 40 / 0.6));
 }
 .smoke-key--wind {
   height: 2px;
@@ -7637,4 +7829,429 @@ a.chip-btn {
     max-height: 38svh;
     overflow-y: auto;
   }
+}
+
+.energy__regions .chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
+/* Drones and missiles Russia launched each month: two small charts, one scale each. */
+.af-months {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.af-months__title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.af-months__row {
+  display: grid;
+  gap: 2px;
+}
+
+.af-months__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
+.af-months__head b {
+  color: var(--text-1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.af-months svg {
+  display: block;
+  width: 100%;
+  height: 46px;
+  overflow: visible;
+}
+
+.af-months__bar {
+  fill: var(--bar);
+}
+
+.af-months__bar--on {
+  fill: var(--text-1);
+}
+
+.af-months__axis {
+  fill: var(--text-3);
+  font: 500 9px / 1 var(--font-body);
+}
+
+.af-months__base {
+  stroke: var(--line);
+}
+
+.af-months__readout {
+  min-height: 2.6em;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The 2D map's layer panel: a long line (the weapons catalogue button, a chart) wraps or shrinks
+   inside the panel instead of widening its column past the panel's edge. */
+.wm-layers,
+.wm-ua {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wm-ua .weapon-catalog__open {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+
+/* A grip on a panel's or a card's edge to change its width (components/ui/Resizer.tsx). */
+.resizer {
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  z-index: 3;
+  width: 12px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.resizer--left {
+  left: 0;
+}
+
+.resizer--right {
+  right: 0;
+}
+
+.resizer::after {
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 4px;
+  height: 44px;
+  border-radius: 2px;
+  background: var(--text-3);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition:
+    opacity 0.2s ease,
+    background-color 0.2s ease,
+    height 0.25s var(--ease-out);
+  content: '';
+}
+
+:is(.hint-card, .place-card, .wm-layers):hover > .resizer::after {
+  opacity: 0.5;
+}
+
+.resizer:hover::after,
+.resizer:focus-visible::after,
+.is-resizing > .resizer::after {
+  height: 72px;
+  background: var(--accent);
+  opacity: 1;
+}
+
+.resizer:focus-visible {
+  outline: none;
+}
+
+.is-resizing,
+.is-resizing * {
+  cursor: ew-resize !important;
+  user-select: none;
+}
+
+/* On the 2D map a card opens beside the layer panel, never over it. */
+@media (min-width: 901px) {
+  .weather-map .hint-card,
+  .weather-map .place-card {
+    right: calc(var(--gutter) + var(--wm-panel-w, 300px) + var(--space-3));
+    max-width: calc(100% - var(--wm-panel-w, 300px) - 3 * var(--gutter) - var(--space-3));
+  }
+}
+
+@media (max-width: 900px) {
+  .resizer {
+    display: none;
+  }
+
+  .hint-card[style],
+  .place-card[style],
+  .wm-layers[style] {
+    width: auto !important;
+  }
+}
+
+.af-months__grid caption {
+  padding: 6px 0 4px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  text-align: left;
+}
+
+.af-months__grid td small {
+  color: var(--text-3);
+}
+
+.af-months__table summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+/* ---------- Russia's economy, in plain words ---------- */
+.econ {
+  display: grid;
+  gap: var(--space-5, 28px);
+}
+
+.event-full__page .econ__lead {
+  margin: 0;
+  color: var(--text-1);
+  font-size: clamp(17px, 1.6vw, 20px);
+  line-height: 1.55;
+  max-width: 68ch;
+}
+
+/* Where things stand: four numbers, each with what it means. */
+.econ-now {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 2px;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--r-sheet);
+}
+
+.econ-now > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 14px 16px 16px;
+  background: var(--surface-2);
+}
+
+.econ-now dt {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.econ-now dd {
+  margin: 0;
+}
+
+.event-full__page .econ-now__value {
+  color: var(--text-1);
+  font-size: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.event-full__page .econ-now__note {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.econ__part {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.econ__part > h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.event-full__page .econ__part > p {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.econ__bar--forecast {
+  fill-opacity: 0.35;
+  stroke: currentColor;
+  stroke-dasharray: 3 3;
+  stroke-width: 1.2;
+}
+
+.econ__forecast-tag {
+  fill: var(--text-3);
+  font: 500 11px / 1 var(--font-body);
+}
+
+.econ-words {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+
+.econ-words > div {
+  display: grid;
+  gap: 2px;
+}
+
+.econ-words dt {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.event-full__page .econ-words dd {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+/* ---------- refinery card: the plant, the reports' photos, the clearest view from space ---------- */
+.ref-plant {
+  position: relative;
+}
+
+.ref-plant .ref-sat__plant {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+
+.ref-news {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.ref-news__pic {
+  display: grid;
+  gap: 3px;
+  width: 120px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  text-decoration: none;
+}
+
+.ref-news__pic img {
+  width: 120px;
+  height: 76px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+
+.ref-news__pic:hover span,
+.ref-news__pic:focus-visible span {
+  color: var(--text-1);
+  text-decoration: underline;
+}
+
+.ref-sat__mode {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ref-sat__tag {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgb(4 6 11 / 0.72);
+  color: #fff;
+  font-size: var(--fs-xs);
+}
+
+/* The air at the plant: each gas as two bars, before and after, with what it is. */
+.air-cmp {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.air-cmp__row {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.air-cmp__say {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.air-cmp__say span {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.air-cmp__bars {
+  display: grid;
+  gap: 3px;
+}
+
+.air-cmp__bar {
+  display: block;
+  min-width: 3px;
+  height: 7px;
+  border-radius: 0 4px 4px 0;
+}
+
+.air-cmp__bar--before {
+  background: #7c8698;
+}
+
+.air-cmp__bar--after {
+  background: #9aa6b8;
+}
+
+.air-cmp__row--up .air-cmp__bar--after {
+  background: #e8862a;
+}
+
+.air-cmp__row--up b {
+  color: #f0a457;
+}
+
+.air-cmp__nums {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.air-cmp__nums b {
+  color: var(--text-1);
+  font-weight: 600;
 }

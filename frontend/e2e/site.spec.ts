@@ -299,7 +299,8 @@ test('occupied territory: the timeline plays from 2022 and can be moved by hand'
 
 test('war events: a mark of its kind for each strike, a card with the dead and the weapon, its 3D model on request', async ({ page }) => {
   const errors = collectErrors(page);
-  await page.goto('/explore?on=att&cam=48.80,32.00,1.45');
+  // Close over Kramatorsk: farther out its three strikes show as one group with their number.
+  await page.goto('/explore?on=att&cam=48.73,37.55,1.016');
   // The globe's marks sit in a layer hidden from screen readers: found by their label instead.
   const mark = page.locator('.globe__hint[aria-label^="Ракетний удар по станції Краматорськ"]');
   await expect(mark).toBeVisible({ timeout: 20_000 });
@@ -316,7 +317,7 @@ test('war events: a mark of its kind for each strike, a card with the dead and t
 
 test('war events on the whole screen: the account in Ukrainian, photos, the map of what was hit, sources', async ({ page }) => {
   const errors = collectErrors(page);
-  await page.goto('/explore?on=att&cam=48.80,32.00,1.45');
+  await page.goto('/explore?on=att&cam=48.73,37.55,1.016');
   const mark = page.locator('.globe__hint[aria-label^="Ракетний удар по станції Краматорськ"]');
   await expect(mark).toBeVisible({ timeout: 20_000 });
   await mark.click();
@@ -353,6 +354,8 @@ test('a refinery strike: the days the plant burned, from the satellite', async (
   await expect(mark).toBeVisible({ timeout: 20_000 });
   await mark.click();
   const card = page.locator('.refinery-card');
+  // Every plant has its picture: its photo, or the plant from space on a clear day.
+  await expect(card.locator('.hint-card__photo img')).toBeVisible();
   await card.getByRole('button', { name: 'Переглянути вогонь' }).first().click();
   await expect(card.locator('.ref-fire')).toContainText('Супутник бачив вогонь над заводом');
   await expect(card.locator('.ref-fire__bars rect').first()).toBeVisible();
@@ -377,7 +380,8 @@ test('a refinery strike: the days the plant burned, from the satellite', async (
 
 test('an event map: where the missiles were launched from, and the Oleshky evacuation route', async ({ page }) => {
   const errors = collectErrors(page);
-  await page.goto('/explore?on=att&cam=49.00,31.00,1.45');
+  // Close over Kyiv, where a dozen strikes are laid around the city.
+  await page.goto('/explore?on=att&cam=50.45,30.52,1.016');
   const mark = page.locator('.globe__hint[aria-label^="Масований обстріл України 8 липня 2024"]');
   await expect(mark).toBeVisible({ timeout: 20_000 });
   await mark.dispatchEvent('click');
@@ -386,10 +390,16 @@ test('an event map: where the missiles were launched from, and the Oleshky evacu
   // Every weapon the story names, not only the drones of the infobox.
   await expect(full.locator('.weapon__name', { hasText: 'Циркон' })).toBeVisible();
   await expect(full.locator('.weapon__name', { hasText: 'Кинджал' })).toBeVisible();
-  // Arrows from where they were launched: the Kursk and Bryansk regions.
-  await expect(full.locator('.target-map__launch')).toHaveCount(4);
+  // Arrows from where they were launched: the account's places (the Kursk and Bryansk regions), the
+  // Air Force's (Engels, Crimea), and the usual ones of the weapons no one placed, dashed.
+  await expect(full.locator('.target-map__launch')).toHaveCount(8);
   await expect(full.locator('.target-map__launch-name', { hasText: 'Курська обл.' })).toBeVisible();
-  await expect(full.locator('.target-map figcaption')).toContainText('Червоні стрілки');
+  // Engels is beyond the map: its arrow comes in from the edge (its name only where there is room).
+  await expect(full.locator('.target-map__launch title', { hasText: 'Енгельс' })).toHaveCount(1);
+  await expect(full.locator('.target-map__launch--approx')).toHaveCount(2);
+  await expect(full.locator('.target-map figcaption')).toContainText('Стрілки');
+  // What the Air Force reported: each missile type launched and shot down.
+  await expect(full.locator('.af__table tbody tr').first()).toBeVisible();
   // The way back is in the bar over the text and again at its end.
   await expect(full.locator('.event-full__bar .event-full__back')).toBeVisible();
   await expect(full.locator('.event-full__back--end')).toHaveCount(1);
@@ -400,7 +410,8 @@ test('an event map: where the missiles were launched from, and the Oleshky evacu
   await page.keyboard.press('Escape');
   await expect(full).toHaveCount(0);
   // Oleshky: the route out, stop by stop, after Radio Svoboda.
-  await page.goto('/explore?on=att&cam=46.62,32.72,1.45');
+  // Close over Oleshky: across the river from Kherson and its strikes.
+  await page.goto('/explore?on=att&cam=46.62,32.72,1.016');
   const oleshky = page.locator('.globe__hint[aria-label^="Гуманітарна катастрофа в Олешках"]');
   await expect(oleshky).toBeVisible({ timeout: 20_000 });
   await oleshky.dispatchEvent('click');
@@ -417,7 +428,8 @@ test('an event map: where the missiles were launched from, and the Oleshky evacu
 
 test('strikes of 2026 told only in Ukrainian Wikipedia: on the map, with their account and the town named', async ({ page }) => {
   const errors = collectErrors(page);
-  await page.goto('/explore?on=att&cam=48.00,35.00,1.45');
+  // Close over Kryvyi Rih: its two strikes stand side by side.
+  await page.goto('/explore?on=att&cam=47.91,33.39,1.016');
   const mark = page.locator('.globe__hint[aria-label^="Удар по торговельному центру в Кривому Розі"]');
   await expect(mark).toBeVisible({ timeout: 20_000 });
   await mark.dispatchEvent('click');
@@ -431,20 +443,57 @@ test('strikes of 2026 told only in Ukrainian Wikipedia: on the map, with their a
   expect(errors).toEqual([]);
 });
 
+test('strikes far out: groups with their number; a nationwide attack on the town hit hardest, with the Air Force report', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/explore?on=att&cam=48.80,32.00,1.9');
+  // From far out, a hundred strikes are a few rings with their number.
+  const groups = page.locator('.globe__hint--group');
+  await expect(groups.first()).toBeVisible({ timeout: 20_000 });
+  expect(await page.locator('.globe__hint').count()).toBeLessThan(60);
+  // A group clicked: the camera comes closer and it falls apart.
+  const before = await page.locator('.globe__hint').count();
+  await groups.first().dispatchEvent('click');
+  await expect.poll(async () => page.locator('.globe__hint').count(), { timeout: 10_000 }).toBeGreaterThan(before);
+  // 24 March 2026 struck Lviv, Vinnytsia, Dnipro, Ivano-Frankivsk and Ternopil: its mark is in Lviv.
+  await page.goto('/explore?on=att&cam=49.84,24.03,1.03');
+  const mark = page.locator('.globe__hint[aria-label^="Масований обстріл України 24 березня 2026"]');
+  await expect(mark).toBeVisible({ timeout: 20_000 });
+  await mark.dispatchEvent('click');
+  const card = page.locator('.war-card');
+  await expect(card).toContainText('найбільше — Львів');
+  await expect(card.locator('.af__table')).toContainText('Шахед');
+  await expect(card.locator('.target-map svg')).toBeVisible();
+  // The analysis opened: the card steps aside; the card opened again: the analysis folds away.
+  await page.getByRole('button', { name: 'Аналіз' }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('#analysis-drawer')).toBeVisible();
+  await mark.dispatchEvent('click');
+  await expect(page.locator('.war-card')).toBeVisible();
+  await expect(page.locator('#analysis-drawer')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("Russia's economy: the fuel crisis and the sanctions, and their numbers", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/map?mode=ukraine');
   await page.locator('.wm-ua .switch', { hasText: 'Удари по НПЗ' }).click();
   await page.getByRole('button', { name: /Економіка Росії/ }).click();
   const full = page.locator('.event-full');
-  await expect(full.getByRole('heading', { name: /Паливна криза/ })).toBeVisible();
-  await expect(full.locator('.econ__chart')).toHaveCount(3);
-  // The value under the pointer: the last year of GDP growth.
-  const chart = full.locator('.econ__chart').first();
+  // In plain words: what happened, why, what it means, what may come next, and the words explained.
+  await expect(full.getByRole('heading', { name: 'Що сталося' })).toBeVisible();
+  await expect(full.getByRole('heading', { name: 'Що може бути далі' })).toBeVisible();
+  await expect(full.locator('.econ-now > div')).toHaveCount(4);
+  // Strikes a month, inflation, the key rate, the rouble, oil, and growth with the World Bank's forecast.
+  await expect(full.locator('.econ__chart')).toHaveCount(6);
+  await expect(full.locator('.econ__bar--forecast')).not.toHaveCount(0);
+  // The value under the pointer.
+  const chart = full.locator('.econ__chart', { hasText: 'Зростання ВВП' });
   await chart.scrollIntoViewIfNeeded();
   const box = (await chart.locator('svg').boundingBox())!;
-  await page.mouse.move(box.x + box.width * 0.92, box.y + box.height / 2);
-  await expect(chart.locator('.econ__tip')).toContainText('2025');
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
+  await expect(chart.locator('.econ__tip')).toContainText(/20\d\d/);
+  // The numbers of a chart stay folded under it until asked for.
+  await expect(chart.locator('.econ__table td').first()).toBeHidden();
   await chart.locator('.econ__table summary').click();
   await expect(chart.locator('.econ__table td').first()).toBeVisible();
   expect(errors).toEqual([]);

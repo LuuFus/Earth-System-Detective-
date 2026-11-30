@@ -9,7 +9,7 @@
 // - fires of the last 48 hours, air quality and radiation now: the site's own live data;
 // - yearly temperature and rain: NASA POWER climatology (1991-2020); height: Open-Meteo.
 
-import { wmtsSource, tileSpan, TILE } from '../components/globe/tiles';
+import { wmtsSource, tileSpan, TILE } from '../components/globe/sources';
 import { nearestStation, loadFiresNear } from './city';
 import { DISPLAY, loadColorMap, lookup, type ColorMap, type MapEntry } from './colormaps';
 import type { LiveManifest } from './live';

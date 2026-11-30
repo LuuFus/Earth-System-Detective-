@@ -14,13 +14,24 @@ export type Strike = {
   sources: Source[];
   /** What the satellites saw: a fire (with its day, pixels and power), nothing (null), or not checked (absent). */
   seen?: { date: string; pixels: number; mw: number } | null;
-  /** The days the plant burned after the strike (more fire than its usual flares), when seen. */
-  fire?: { date: string; pixels: number; mw: number }[];
+  /** The days the plant burned after the strike (more fire than its usual flares), when seen; with the clearest satellite of each day. */
+  fire?: { date: string; pixels: number; mw: number; sat?: SatName; cloud?: number }[];
+  /** With no fire seen: the strike's day and the next, with the clearest satellite of each. */
+  satDays?: { date: string; sat: SatName; cloud: number }[];
+  /** The clearest satellite of the day before the strike. */
+  satBefore?: SatName;
+  /** The lead photos of the news reports the strike cites, credited to their outlets. */
+  photos?: NewsPhoto[];
   /** The nearest clear 30 m pictures of the plant before and after (NASA HLS: Sentinel-2 S30 or Landsat L30). */
   views?: { before: { date: string; sat: 'S30' | 'L30' }; after: { date: string; sat: 'S30' | 'L30' } };
   /** The article's sentence about the strike (Ukrainian plants). */
   text?: Partial<Text>;
 };
+
+/** NASA's daily imagers: VIIRS on three satellites, MODIS on two. */
+export type SatName = 'NOAA20' | 'NOAA21' | 'SNPP' | 'Terra' | 'Aqua';
+export type NewsPhoto = { src: string; page: string; work: string; title?: string };
+export type PlantPhoto = { src: string; page: string; author: string; license: string; caption?: string };
 
 export type Refinery = {
   id: string;
@@ -40,9 +51,11 @@ export type Refinery = {
   operatorUk?: string;
   wikiUk?: string;
   about?: Partial<Text>;
+  /** The plant's photo from its Wikipedia article (Wikimedia Commons), when it has one. */
+  photo?: PlantPhoto;
 };
 
-export type Refineries = { source: string; url: string; firmsUntil: string; built: string; refineries: Refinery[] };
+export type Refineries = { source: string; url: string; firmsUntil: string; built: string; refineries: Refinery[]; photoCredits?: { work: string; url: string }[] };
 
 let cache: Promise<Refineries> | null = null;
 

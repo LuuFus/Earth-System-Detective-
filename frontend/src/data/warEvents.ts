@@ -40,6 +40,28 @@ export type WarEvent = {
   wiki: { en: string; uk?: string };
   /** A route the event is about (an evacuation), stop by stop, with how each leg was travelled. */
   route?: WarRoute;
+  /** An attack across the country: the town hit hardest, where its mark stands. */
+  mainPlace?: Text;
+  /** What the Air Force reported (backend/war/build_air_force.py). */
+  af?: AirForceReport;
+  /** What the account says happened to the power grid, and the regions it names. */
+  energy?: Partial<Record<'uk' | 'en', string[]>> & { regions?: Text[] };
+};
+
+/** [launched, shot down, lost to electronic warfare]. */
+export type AfCount = [number, number, number];
+export type AirForceReport = {
+  /** "YYYY-MM-DD HH:MM", or the day alone in the early reports. */
+  from: string;
+  to: string;
+  drones: AfCount;
+  missiles: AfCount;
+  /** Places with hits, and places where debris fell. */
+  hits?: number;
+  debris?: number;
+  /** Each model (or models reported together): the site's weapons, or its own names. */
+  lines: { model: string; w: string[]; names?: Text[]; drone?: boolean; launched: number; destroyed: number; lost?: number }[];
+  sources: string[];
 };
 
 export type WarRoute = {
@@ -50,7 +72,7 @@ export type WarRoute = {
   via?: ([number, number][] | null)[];
 };
 
-export type WarEvents = { source: string; built: string; events: WarEvent[] };
+export type WarEvents = { source: string; built: string; events: WarEvent[]; afSource?: { title: string; author: string; url: string; license: string } };
 
 export type Weapon = {
   id: string;
@@ -100,7 +122,8 @@ export type WarDetail = {
   sources: WarSource[];
 };
 
-export type WarLaunch = { name: Text; lat: number; lon: number; weapons: string[] };
+/** A launch site: named by the account, by the Air Force (`src: 'af'`), or the weapon's usual one (`approx`). */
+export type WarLaunch = { name: Text; lat: number; lon: number; weapons: string[]; src?: 'af'; approx?: boolean };
 
 const details = new Map<string, Promise<WarDetail>>();
 export function loadWarDetail(id: string): Promise<WarDetail> {
@@ -116,6 +139,17 @@ export function loadWarDetail(id: string): Promise<WarDetail> {
   return p;
 }
 export const loadWeapons = loader<Weapons>('data/ukraine/weapons.json');
+
+/** Drones and missiles launched and shot down each month (backend/war/build_air_force.py). */
+export type AirForceMonths = {
+  source: { title: string; author: string; url: string; license: string };
+  built: string;
+  /** The last day the reports cover. */
+  last: string;
+  /** [YYYY-MM, drones launched, drones shot down, missiles launched, missiles shot down]. */
+  months: [string, number, number, number, number][];
+};
+export const loadAirForce = loader<AirForceMonths>('data/ukraine/air-force.json');
 
 /** The look of each kind: its mark's colour and icon. */
 export const WAR_KINDS: Record<WarKind, { color: string; icon: string }> = {

@@ -82,6 +82,13 @@ const NEIGHBOUR_LABEL: Record<string, [number, number]> = {
   GE: [42.1, 43.6],
 };
 
+/** The weapons that fly as drones (orange arrows); the rest are missiles (red). */
+const DRONES = new Set(['shahed', 'geran3', 'geran4', 'geran5', 'gerbera', 'lancet', 'molniya', 'orion', 'fpv']);
+const launchKind = (weapons: string[]): 'drone' | 'missile' | 'both' => {
+  const d = weapons.filter((w) => DRONES.has(w)).length;
+  return d === 0 ? 'missile' : d === weapons.length ? 'drone' : 'both';
+};
+
 /** Launch sites this close are drawn where they are; farther ones (Olenya, Vologda) at the map's edge, towards them. */
 const NEAR_LAUNCH: [number, number, number, number] = [41.5, 19.5, 56.5, 50.5];
 const UKRAINE_MIDDLE = { lat: 48.8, lon: 31.3 };
@@ -98,19 +105,23 @@ export function TargetMap({
   wide,
   route,
   launches = [],
+  compact,
 }: {
   title: string;
-  main: { lat: number; lon: number };
+  main: { lat: number; lon: number; mainPlace?: { uk: string; en: string } };
   targets: Target[];
   wide?: boolean;
   route?: WarRoute;
   launches?: WarLaunch[];
+  /** In the small card: a smaller heading and a shorter note. */
+  compact?: boolean;
 }) {
   const { lang } = useI18n();
   const t = useStudio().war;
   const countries = useLoaded(loadCountries);
   const cities = useLoaded(loadCities);
   const ua = countries?.get('UA');
+  const hardest = wide && main.mainPlace ? main.mainPlace : null;
   const W = 640;
   const H = 420;
   // One mark a name (a town and its station are both "Kramatorsk"), none on the event's own place
@@ -123,7 +134,7 @@ export function TargetMap({
   const nearLaunches = launches.filter((l) => l.lat >= NEAR_LAUNCH[0] && l.lon >= NEAR_LAUNCH[1] && l.lat <= NEAR_LAUNCH[2] && l.lon <= NEAR_LAUNCH[3]);
   const box = useMemo((): [number, number, number, number] => {
     const viaPts = (route?.via ?? []).flatMap((v) => (v ?? []).map(([lat, lon]) => ({ lat, lon })));
-    const pts = [...(wide ? [] : [main]), ...shown, ...(route?.stops ?? []), ...viaPts, ...nearLaunches];
+    const pts = [...(wide && !hardest ? [] : [main]), ...shown, ...(route?.stops ?? []), ...viaPts, ...nearLaunches];
     // All of Ukraine, and the launch sites around it.
     const full: [number, number, number, number] = [
       Math.min(44.0, ...nearLaunches.map((l) => l.lat - 0.6)),
@@ -200,6 +211,7 @@ export function TargetMap({
   // The town of the event's place (within 30 km), named by the mark; and the biggest towns in view
   // as faint references when the account names few places.
   const mainTown = useMemo(() => {
+    if (hardest) return hardest[lang];
     if (!cities || wide || route) return null;
     let best: { name: string; d: number } | null = null;
     for (const c of cities) {
@@ -209,7 +221,9 @@ export function TargetMap({
     // A village or the outskirts: the town with how far it is, so it does not read as the town itself.
     if (!best) return null;
     return best.d > 4 ? `${best.name} · ${Math.round(best.d)} ${lang === 'uk' ? 'км' : 'km'}` : best.name;
-  }, [cities, wide, route, main.lat, main.lon, lang]);
+    // The town hit hardest is named as it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cities, wide, route, main.lat, main.lon, lang, hardest]);
   const refs = useMemo(() => {
     if (!cities || route || shown.length >= 5) return [];
     const marks = [...(wide ? [] : [main]), ...shown];
@@ -229,7 +243,7 @@ export function TargetMap({
   // free (the dot stays, its name in a tooltip). Route stops are placed first, then the most named places.
   type Box = [number, number, number, number];
   const taken: Box[] = [
-    ...(wide ? [] : [[x(main.lon) - 12, y(main.lat) - 12, x(main.lon) + 12, y(main.lat) + 12] as Box]),
+    ...(wide && !hardest ? [] : [[x(main.lon) - 12, y(main.lat) - 12, x(main.lon) + 12, y(main.lat) + 12] as Box]),
     ...shown.map((p) => [x(p.lon) - 6, y(p.lat) - 6, x(p.lon) + 6, y(p.lat) + 6] as Box),
     ...(route?.stops ?? []).map((p) => [x(p.lon) - 10, y(p.lat) - 10, x(p.lon) + 10, y(p.lat) + 10] as Box),
     ...refs.map((p) => [x(p.lon) - 3, y(p.lat) - 3, x(p.lon) + 3, y(p.lat) + 3] as Box),
@@ -263,8 +277,16 @@ export function TargetMap({
     if (!shown.length) return UKRAINE_MIDDLE;
     return shown.reduce((a, p) => (Math.hypot(p.lat - l.lat, p.lon - l.lon) < Math.hypot(a.lat - l.lat, a.lon - l.lon) ? p : a), shown[0]);
   };
-  const arrows = launches.map((l) => {
-    const aimAt = aimFor(l);
+  // Each site towards the place nearest to it; the town hit hardest also from the two sites
+  // nearest to it, so its own arrows are there even when other targets lie closer to the border.
+  const flightsTo: { l: WarLaunch; aimAt: { lat: number; lon: number }; key: string }[] = launches.map((l) => ({ l, aimAt: aimFor(l), key: l.name.en }));
+  if (hardest) {
+    const toMain = (l: WarLaunch) => Math.hypot(l.lat - main.lat, (l.lon - main.lon) * 0.66);
+    for (const l of [...launches].sort((a, b) => toMain(a) - toMain(b)).slice(0, 2)) {
+      if (!flightsTo.some((f) => f.l === l && near(f.aimAt, main, 0.05))) flightsTo.push({ l, aimAt: main, key: `${l.name.en}→main` });
+    }
+  }
+  const arrows = flightsTo.map(({ l, aimAt, key }) => {
     const [ax, ay] = [x(aimAt.lon), y(aimAt.lat)];
     let [sx, sy] = [x(l.lon), y(l.lat)];
     const m = 16;
@@ -281,12 +303,19 @@ export function TargetMap({
     }
     const len = Math.hypot(ax - sx, ay - sy) || 1;
     const stop = Math.min(18, len / 3);
-    return { l, sx, sy, ex: ax - ((ax - sx) / len) * stop, ey: ay - ((ay - sy) / len) * stop, far };
+    const [ex, ey] = [ax - ((ax - sx) / len) * stop, ay - ((ay - sy) / len) * stop];
+    // A gentle bow to one side, as a flight path rather than a ruler line.
+    const bow = Math.min(40, len * 0.12);
+    const [cx, cy] = [(sx + ex) / 2 - ((ey - sy) / len) * bow, (sy + ey) / 2 + ((ex - sx) / len) * bow];
+    return { l, key, sx, sy, d: `M${sx.toFixed(1)},${sy.toFixed(1)}Q${cx.toFixed(1)},${cy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`, far, kind: launchKind(l.weapons) };
   });
+  const approx = arrows.some((a) => a.l.approx);
+  const sourced = arrows.some((a) => !a.l.approx);
+  const kinds = new Set(arrows.map((a) => a.kind));
   for (const a of arrows) taken.push([a.sx - 7, a.sy - 7, a.sx + 7, a.sy + 7]);
   const stopLabels = (route?.stops ?? []).map((p, i) => place(`${i + 1}. ${p.name[lang]}`, x(p.lon), y(p.lat), 12));
   const mainLabel = mainTown ? place(mainTown, x(main.lon), y(main.lat), 14) : null;
-  const launchLabels = arrows.map((a) => place(a.l.name[lang], a.sx, a.sy, 9));
+  const launchLabels = arrows.map((a, i) => (arrows.findIndex((b) => b.l === a.l) === i ? place(a.l.name[lang], a.sx, a.sy, 9) : null));
   const labels = shown.map((p) => place(p.name[lang], x(p.lon), y(p.lat), 8));
   const refLabels = refs.map((p) => place(p.name, x(p.lon), y(p.lat), 5));
   const leg = (a: { lat: number; lon: number }, b: { lat: number; lon: number }, mode: 'bus' | 'plane', via?: [number, number][] | null) => {
@@ -311,8 +340,8 @@ export function TargetMap({
   };
   return (
     <section>
-      <h2>{title}</h2>
-      <figure className="target-map">
+      {compact ? <h3>{title}</h3> : <h2>{title}</h2>}
+      <figure className={`target-map${compact ? ' target-map--compact' : ''}`}>
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t.mapLabel}>
           {neighbours.map((c) => (
             <path key={c.code} d={c.d} className="target-map__neighbour" fillRule="evenodd" />
@@ -327,13 +356,15 @@ export function TargetMap({
               ),
           )}
           <defs>
-            <marker id="target-map-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0,0L10,5L0,10z" className="target-map__head" />
-            </marker>
+            {(['drone', 'missile', 'both'] as const).map((k) => (
+              <marker key={k} id={`target-map-head-${k}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0L10,5L0,10z" className={`target-map__head target-map__head--${k}`} />
+              </marker>
+            ))}
           </defs>
           {arrows.map((a) => (
-            <g key={a.l.name.en} className={`target-map__launch${a.far ? ' target-map__launch--far' : ''}`}>
-              <line x1={a.sx} y1={a.sy} x2={a.ex} y2={a.ey} markerEnd="url(#target-map-head)" />
+            <g key={a.key} className={`target-map__launch target-map__launch--${a.kind}${a.far ? ' target-map__launch--far' : ''}${a.l.approx ? ' target-map__launch--approx' : ''}`}>
+              <path d={a.d} markerEnd={`url(#target-map-head-${a.kind})`} />
               <rect x={a.sx - 5} y={a.sy - 5} width={10} height={10} transform={`rotate(45 ${a.sx} ${a.sy})`}>
                 <title>{a.l.name[lang]}</title>
               </rect>
@@ -342,7 +373,7 @@ export function TargetMap({
           {arrows.map(
             (a, i) =>
               launchLabels[i] && (
-                <text key={`${a.l.name.en}-name`} className="target-map__launch-name" x={launchLabels[i]!.x} y={launchLabels[i]!.y}>
+                <text key={`${a.key}-name`} className="target-map__launch-name" x={launchLabels[i]!.x} y={launchLabels[i]!.y}>
                   {a.l.name[lang]}
                 </text>
               ),
@@ -372,7 +403,7 @@ export function TargetMap({
               )}
             </g>
           ))}
-          {!wide && !route && (
+          {(!wide || hardest) && !route && (
             <g className="target-map__main">
               <circle cx={x(main.lon)} cy={y(main.lat)} r={11} />
               <circle cx={x(main.lon)} cy={y(main.lat)} r={4} />
@@ -412,8 +443,20 @@ export function TargetMap({
             </>
           ) : (
             <>
-              {shown.length ? t.mapNote : t.mapOnly}
-              {arrows.length > 0 && ` ${t.launchNote}`}
+              {arrows.length > 0 && (
+                <span className="target-map__key">
+                  {(['drone', 'missile', 'both'] as const)
+                    .filter((k) => kinds.has(k))
+                    .map((k) => (
+                      <span key={k} className={`target-map__swatch target-map__swatch--${k}`}>
+                        {t.launchKinds[k]}
+                      </span>
+                    ))}
+                </span>
+              )}
+              {!compact && (shown.length ? t.mapNote : t.mapOnly)}
+              {sourced && ` ${compact ? t.launchSourced + '.' : t.launchNote}`}
+              {approx && ` ${t.launchApprox}`}
             </>
           )}
         </figcaption>

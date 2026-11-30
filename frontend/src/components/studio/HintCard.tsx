@@ -7,6 +7,7 @@ import { variableById } from '../../data/variables';
 import { useI18n } from '../../i18n/I18n';
 import { useLiveText } from '../../i18n/live';
 import { useStudio } from '../../i18n/useStudio';
+import { Resizer } from '../ui/Resizer';
 import { EventFull, FullButton } from './EventFull';
 import { PhotoSlider } from './EventMedia';
 import { ukFigure } from '../../data/ukWords';
@@ -201,6 +202,7 @@ export function HintCard({ hint, onClose, onOpenCase, onShow, onStory, onSmoke, 
   );
   return (
     <section className="hint-card" role="dialog" aria-labelledby={`hint-${hint.id}`}>
+      <Resizer name="card" edge="left" min={320} maxShare={0.55} label={s.flyout.resize} host=".studio, .weather-map" />
       {photo}
       <header className="hint-card__head">
         <KindBadge hint={hint} />

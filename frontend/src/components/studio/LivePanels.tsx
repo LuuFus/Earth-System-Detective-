@@ -20,6 +20,8 @@ import { ClockRow } from './ClockRow';
 import { Icon } from './Icon';
 import { WarLegend } from './Panels';
 import { WAR_KINDS } from '../../data/warEvents';
+import { GlyphBadge } from '../glyphs';
+import { AirForceMonthsChart } from './AirForceMonths';
 import { WeaponCatalogButton } from './WeaponCatalog';
 import { RussiaEconomyButton } from './RussiaEconomy';
 
@@ -349,9 +351,7 @@ export function WarLegendKinds({ count }: { count: number | null }) {
       <ul className="war-kinds">
         {(Object.keys(WAR_KINDS) as (keyof typeof WAR_KINDS)[]).map((k) => (
           <li key={k}>
-            <span className="kind-badge" style={{ ['--hint' as string]: WAR_KINDS[k].color, width: 22, height: 22 }} aria-hidden="true">
-              <Icon name={WAR_KINDS[k].icon} size={12} />
-            </span>
+            <GlyphBadge name={WAR_KINDS[k].icon} color={WAR_KINDS[k].color} size={22} />
             {t.kinds[k]}
           </li>
         ))}
@@ -360,6 +360,7 @@ export function WarLegendKinds({ count }: { count: number | null }) {
         {t.layerNote}
         {count !== null && ` ${t.count(count)}.`}
       </p>
+      <AirForceMonthsChart />
       <WeaponCatalogButton />
     </div>
   );

@@ -1,0 +1,6 @@
+# Python packages the backend scripts use (Python 3.12 or newer). Install once:
+#   python -m pip install -r backend/requirements.txt
+numpy>=2.0
+scipy>=1.13
+h5py>=3.11
+Pillow>=11.0

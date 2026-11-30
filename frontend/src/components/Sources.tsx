@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { loadAllRefineries } from '../data/refineries';
+import { useLoaded } from '../hooks/useLoaded';
 import { useLiveText } from '../i18n/live';
 import { Icon } from './studio/Icon';
 
@@ -30,6 +32,30 @@ const GROUPS: { id: 'nasa' | 'weather' | 'ukraine' | 'maps'; items: Item[] }[] =
     id: 'ukraine',
     items: [
       { name: 'DeepState', what: { uk: 'Карта фронту та її історія', en: 'Front-line map and its history' }, url: 'https://deepstatemap.live/' },
+      {
+        name: 'Sentinel-2 cloudless (EOX)',
+        what: {
+          uk: 'Безхмарні знімки нафтопереробних заводів із супутника, 10 м (s2cloudless 2023, CC BY-NC-SA 4.0; містить змінені дані Copernicus Sentinel)',
+          en: 'Cloud-free pictures of the refineries from space, 10 m (s2cloudless 2023, CC BY-NC-SA 4.0; contains modified Copernicus Sentinel data)',
+        },
+        url: 'https://s2maps.eu',
+      },
+      {
+        name: 'World Bank: Global Economic Prospects; Bank of Russia; FRED (U.S. EIA)',
+        what: {
+          uk: 'Економіка Росії: прогноз ВВП, курс рубля й ключова ставка, ціна нафти Brent',
+          en: 'Russia’s economy: the GDP forecast, the rouble and the key rate, the Brent oil price',
+        },
+        url: 'https://www.worldbank.org/en/publication/global-economic-prospects',
+      },
+      {
+        name: 'Massive Missile Attacks on Ukraine (Петро Іванюк, Kaggle)',
+        what: {
+          uk: 'Звіти Повітряних сил ЗСУ про кожну атаку: скільки ракет і дронів запущено й збито, звідки, скільки влучань (CC BY-NC-SA 4.0)',
+          en: 'Ukrainian Air Force reports of every attack: missiles and drones launched and shot down, where from, how many hits (CC BY-NC-SA 4.0)',
+        },
+        url: 'https://www.kaggle.com/datasets/piterfm/massive-missile-attacks-on-ukraine',
+      },
       { name: 'SaveEcoBot', what: { uk: 'Якість повітря й радіаційний фон зі станцій в Україні', en: 'Air quality and background radiation from stations in Ukraine' }, url: 'https://www.saveecobot.com/' },
       { name: 'Sensor.Community', what: { uk: 'Відкриті громадські датчики пилу й лічильники радіації по всьому світу (ODbL)', en: 'Open citizen dust sensors and radiation counters worldwide (ODbL)' }, url: 'https://sensor.community/' },
       { name: 'BfS ODL-Info', what: { uk: 'Радіаційний фон на ~1700 станціях Німеччини (dl-de/by-2-0)', en: 'Background radiation at ~1700 stations in Germany (dl-de/by-2-0)' }, url: 'https://odlinfo.bfs.de/' },
@@ -66,6 +92,11 @@ export function SourcesButton({ lang }: { lang: 'uk' | 'en' }) {
   const t = useLiveText().sources;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
+  // The outlets whose photos the refinery cards show (with their permission), listed by name.
+  const refineries = useLoaded(loadAllRefineries, open);
+  const credits = [...(refineries?.ru.photoCredits ?? []), ...(refineries?.ua?.photoCredits ?? [])]
+    .filter((c, i, all) => all.findIndex((x) => x.work === c.work) === i)
+    .sort((a, b) => a.work.localeCompare(b.work));
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -116,6 +147,21 @@ export function SourcesButton({ lang }: { lang: 'uk' | 'en' }) {
               </ul>
             </section>
           ))}
+          {credits.length > 0 && (
+            <section className="sources__group">
+              <h3>{t.groups.press}</h3>
+              <p className="note">{t.pressNote}</p>
+              <ul>
+                {credits.map((c) => (
+                  <li key={c.work}>
+                    <a href={c.url} target="_blank" rel="noreferrer">
+                      {c.work} ↗
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <p className="note">{t.disclaimer}</p>
         </div>
       </dialog>
