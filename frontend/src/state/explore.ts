@@ -215,6 +215,18 @@ function withLayer(state: ExploreState, id: VariableId, replace: boolean): Pick<
   return { variable: id, extra: keep.slice(-(MAX_LAYERS - 1)) };
 }
 
+/**
+ * The picked day moved to another year: the same day of the year (29 February becomes the 28th), so
+ * a daily layer (the fires of a day) shows the same season in every year instead of falling back to
+ * the layer's default day.
+ */
+export function sameDayIn(day: string | null, year: number): string | null {
+  if (!day) return null;
+  const md = day.slice(5);
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  return `${year}-${md === '02-29' && !leap ? '02-28' : md}`;
+}
+
 export function reducer(state: ExploreState, action: Action): ExploreState {
   switch (action.type) {
     case 'variable': {
@@ -285,14 +297,14 @@ export function reducer(state: ExploreState, action: Action): ExploreState {
       // The year that was on the right gives way to the new one among the picks.
       const keep = state.yearMode === 'years' ? state.years.filter((y) => y !== state.year) : [];
       const years = uniqueSorted([...keep, state.compare, action.year]).slice(0, MAX_YEARS);
-      return { ...state, year: action.year, years, yearMode: 'years', day: state.day?.startsWith(String(action.year)) ? state.day : null };
+      return { ...state, year: action.year, years, yearMode: 'years', day: sameDayIn(state.day, action.year) };
     }
     case 'mode':
       return { ...state, gistempMode: action.mode, playing: false };
     case 'year': {
       // One picked year follows the map year (not while playing through the years).
       const follow = state.yearMode === 'years' && state.years.length === 1 && state.compare === null && !state.playing;
-      return { ...state, year: action.year, years: follow ? [action.year] : state.years, day: state.day?.startsWith(String(action.year)) ? state.day : null };
+      return { ...state, year: action.year, years: follow ? [action.year] : state.years, day: sameDayIn(state.day, action.year) };
     }
     case 'compare': {
       // The shutter compares two years of the map, so GISTEMP shows single years.

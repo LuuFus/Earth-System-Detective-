@@ -1,0 +1,472 @@
+// The report on an area chosen on the globe (/area?b=s,w,n,e): what covers it, its soil and relief,
+// water and floods, climate, fires, people and roads, and in Ukraine the war; then plain answers —
+// can one build a house, farm, what grows, are solar panels worth it — each with its facts; and
+// questions to Gemini with the user's own key.
+
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AreaMap } from '../components/AreaMap';
+import { TopBar } from '../components/TopBar';
+import { boxSize, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFacts, type AreaPart, type Box } from '../data/area';
+import { cropsFor, farmVerdict, fertility, fireRisk, floodRisk, houseVerdict, solarVerdict, terrain, type Level, type Risk, type Why } from '../data/areaVerdict';
+import { askGemini, GeminiError, getGeminiKey, setGeminiKey } from '../data/gemini';
+import { soilType } from '../data/soil';
+import { wrbName, useAreaText } from '../i18n/area';
+import { useI18n } from '../i18n/I18n';
+
+type SoilTypeState = { status: 'wait' | 'none' | 'ok'; name: string | null; probability: number };
+
+/** Each part: undefined while it loads, null when its source had nothing. */
+function useArea(box: Box | null) {
+  const [facts, setFacts] = useState<Partial<AreaFacts>>({});
+  const [wrb, setWrb] = useState<SoilTypeState>({ status: 'wait', name: null, probability: 0 });
+  const key = box ? [box.s, box.w, box.n, box.e].join(',') : '';
+  useEffect(() => {
+    if (!box) return;
+    let live = true;
+    setFacts({});
+    setWrb({ status: 'wait', name: null, probability: 0 });
+    void readArea(box, (part: AreaPart | 'country', value) => live && setFacts((f) => ({ ...f, [part]: value })));
+    const c = centre(box);
+    void soilType(c.lat, c.lon).then((t) => live && setWrb(t ? { status: 'ok', name: t.name, probability: t.probability } : { status: 'none', name: null, probability: 0 }));
+    return () => {
+      live = false;
+    };
+    // One read per area.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return { facts, wrb };
+}
+
+const LEVEL_CLASS: Record<Level, string> = { good: 'good', fair: 'fair', poor: 'poor', unknown: 'unknown' };
+const RISK_CLASS: Record<Risk, string> = { high: 'poor', medium: 'fair', low: 'good', none: 'good', unknown: 'unknown' };
+
+export default function Area() {
+  const [params] = useSearchParams();
+  const box = useMemo(() => parseBox(params.get('b')), [params]);
+  const t = useAreaText();
+  const { lang } = useI18n();
+  const nf = (n: number, digits = 0) => (Number.isFinite(n) ? new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: digits }).format(n) : '—');
+  const size = box ? boxSize(box) : null;
+  const tooBig = size ? Math.max(size.width, size.height) > MAX_SIDE_KM : false;
+  const { facts, wrb } = useArea(box && !tooBig ? box : null);
+  const place = facts.osm?.places[0] ?? null;
+  const country = facts.country ? facts.country[lang] : null;
+  // The nearest settlement in OpenStreetMap, or else the nearest town of the site's own list.
+  const title = place ? t.title(place.name) : facts.town ? t.title(facts.town.name[lang], facts.town.km) : t.title(null);
+  useEffect(() => {
+    document.title = `${title} · Earth System Detective`;
+  }, [title]);
+
+  if (!box || tooBig || !size) {
+    return (
+      <main className="war area">
+        <TopBar back sources />
+        <div className="war__inner">
+          <header className="war__head">
+            <p className="about__kicker">{t.kicker}</p>
+            <h1 className="city__title">{t.title(null)}</h1>
+            <p className="city__lead">{tooBig && size ? t.tooBig(nf(Math.max(size.width, size.height)), MAX_SIDE_KM) : t.noBox}</p>
+            <Link className="chip-btn" to="/explore">
+              {t.toGlobe}
+            </Link>
+          </header>
+        </div>
+      </main>
+    );
+  }
+
+  const f = facts as AreaFacts;
+  const all = { ...f, box } as AreaFacts;
+  const why = (w: Why) => t.why(w, nf);
+  const loaded = (part: AreaPart) => facts[part] !== undefined;
+  const fert = fertility(f.soil, wrb.name);
+  const flood = floodRisk(all);
+  const fire = fireRisk(all);
+  const relief = terrain(all);
+  const house = houseVerdict(all);
+  const farm = farmVerdict(all, wrb.name);
+  const solar = solarVerdict(all);
+  const crops = cropsFor(all);
+  const sizeText = t.size(nf(size.width, size.width < 10 ? 1 : 0), nf(size.height, size.height < 10 ? 1 : 0), nf(size.area, size.area < 10 ? 1 : 0));
+  const everWater = f.water ? f.water.permanent + f.water.sometimes + f.water.seldom : NaN;
+  const ready = (['land', 'relief', 'soil', 'climate', 'water', 'osm', 'fires'] as AreaPart[]).every(loaded);
+
+  // The stat cards: a value, what it is, and its source; a part still loading shows "…".
+  const stat = (part: AreaPart, value: string | null, label: string, source: string) => ({ part, value: !loaded(part) ? '…' : (value ?? '—'), label, source });
+  const stats = [
+    stat('relief', f.relief ? `${nf(f.relief.min)}–${nf(f.relief.max)} ${t.units.m}` : null, t.stats.height, t.sources.relief),
+    stat('climate', f.climate ? `${nf(f.climate.rain)} ${t.units.mm}` : null, t.stats.rain, t.sources.climate),
+    stat('climate', f.climate ? `${nf(f.climate.temp, 1)} °C` : null, t.stats.temp, t.sources.climate),
+    stat('soil', f.soil ? `${nf(f.soil.soc)} ${t.units.gkg}` : null, t.stats.humus, t.sources.soil),
+    { part: 'soil' as AreaPart, value: wrb.status === 'wait' ? '…' : wrb.name ? wrbName(wrb.name, lang) : '—', label: t.stats.soilType, source: t.sources.soilType },
+    stat('fires', f.fires ? `≈ ${nf(fire.perYear)}` : null, t.stats.fires, t.sources.fires),
+    stat('osm', place ? (place.inside ? t.inside : `${nf(place.km, place.km < 10 ? 1 : 0)} ${t.units.km}`) : null, place ? t.stats.village(place.name) : t.stats.village('—'), t.sources.osm),
+    stat('water', f.water ? `${nf(everWater * 100, everWater < 0.1 ? 1 : 0)}%` : null, t.stats.water, t.sources.water),
+    stat('green', f.green ? nf(f.green.ndvi, 2) : null, t.stats.green, t.sources.green),
+    stat('climate', f.climate ? `${nf(f.climate.sun, 1)} ${t.units.kwh}` : null, t.stats.sun, t.sources.climate),
+  ];
+
+  // Everything the page says, as text: what Gemini is told.
+  const factsText = [
+    `${title}. ${sizeText}${country ? `, ${country}` : ''}. ${box.s.toFixed(4)}..${box.n.toFixed(4)} N, ${box.w.toFixed(4)}..${box.e.toFixed(4)} E.`,
+    ...stats.map((s) => `${s.label}: ${s.value} (${s.source})`),
+    `${t.landCover}: ${(f.land?.shares ?? []).map(([k, v]) => `${t.land[k]} ${nf(v * 100)}%`).join(', ')}`,
+    `${t.fertility[fert.level]}. ${fert.why.map(why).join(' ')}`,
+    `${t.terrainTitle}: ${relief.why.map(why).join(' ')}`,
+    `${t.flood[flood.risk]}. ${flood.why.map(why).join(' ')}`,
+    f.climate ? t.climateText(nf(f.climate.rain), nf(f.climate.temp, 1), f.climate.growingMonths, nf(f.climate.frostDays), nf(f.climate.hottest), nf(f.climate.coldest), nf(f.climate.recordHot), nf(f.climate.recordCold)) : '',
+    `${t.fire[fire.risk]}. ${fire.why.map(why).join(' ')}`,
+    `${t.places}: ${(f.osm?.places ?? []).map((p) => `${p.name} ${nf(p.km, 1)} km`).join(', ')}`,
+    `${t.house} ${t.levels.house[house.level]}. ${house.why.map(why).join(' ')}`,
+    `${t.farm} ${t.levels.farm[farm.level]}. ${farm.why.map(why).join(' ')}`,
+    `${t.crops}: ${crops.map((c) => `${t.cropNames[c.id]}${c.water ? ` ${t.water}` : ''}`).join(', ')}`,
+    `${t.solar} ${t.levels.solar[solar.level]}. ${solar.why.map(why).join(' ')}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const reasons = (list: Why[]) => (
+    <ul className="area-why">
+      {list.map((w, i) => (
+        <li key={i} className={`area-why__item area-why__item--${w.sign > 0 ? 'plus' : w.sign < 0 ? 'minus' : 'neutral'}`}>
+          {why(w)}
+        </li>
+      ))}
+    </ul>
+  );
+  const badge = (cls: string, text: string) => <span className={`area-badge area-badge--${cls}`}>{text}</span>;
+  const wait = (part: AreaPart) => (!loaded(part) ? <p className="note area-wait">{t.loading}</p> : facts[part] === null ? <p className="note">{t.noData}</p> : null);
+
+  return (
+    <main className="war area">
+      <TopBar back sources />
+      <div className="war__inner">
+        <header className="war__head">
+          <p className="about__kicker">{t.kicker}</p>
+          <h1 className="city__title">{title}</h1>
+          <p className="city__lead">{t.lead(sizeText, country)}</p>
+          <nav className="war__nav" aria-label={t.kicker}>
+            {(['answers', 'map', 'land', 'water', 'climate', 'fire', 'people', ...(f.war ? ['war'] : []), 'ask'] as (keyof typeof t.nav)[]).map((id) => (
+              <a key={id} className="chip-btn" href={`#area-${id}`}>
+                {t.nav[id]}
+              </a>
+            ))}
+          </nav>
+        </header>
+
+        <section id="area-map" className="area__map" aria-labelledby="area-map-h">
+          <h2 id="area-map-h" className="visually-hidden">
+            {t.mapTitle}
+          </h2>
+          <AreaMap box={box} waterLabel={t.mapWater} fitLabel={t.mapFit} attribution={t.attribution} label={t.mapTitle} />
+          <p className="note">{t.mapNote}</p>
+        </section>
+
+        <section className="war__tally" aria-labelledby="area-tally">
+          <h2 id="area-tally" className="war__h2">
+            {t.tallyTitle}
+          </h2>
+          <ul className="war-tally area-tally">
+            {stats.map((s, i) => (
+              <li key={i}>
+                <strong>{s.value}</strong>
+                <span>{s.label}</span>
+                <small>{s.source}</small>
+              </li>
+            ))}
+          </ul>
+          <p className="note">{t.tallyNote}</p>
+        </section>
+
+        <section id="area-answers" className="area-sec" aria-labelledby="area-answers-h">
+          <h2 id="area-answers-h" className="war__h2">
+            {t.answersTitle}
+          </h2>
+          <p className="city__lead">{t.answersNote}</p>
+          {!ready && <p className="note area-wait">{t.loading}</p>}
+          <div className="area-answers">
+            <article className="area-answer">
+              <h3>{t.house}</h3>
+              {badge(LEVEL_CLASS[house.level], t.levels.house[house.level])}
+              {reasons(house.why)}
+            </article>
+            <article className="area-answer">
+              <h3>{t.farm}</h3>
+              {badge(LEVEL_CLASS[farm.level], t.levels.farm[farm.level])}
+              {reasons(farm.why)}
+            </article>
+            <article className="area-answer">
+              <h3>{t.crops}</h3>
+              {crops.length ? (
+                <ul className="area-crops">
+                  {crops.map((c) => (
+                    <li key={c.id}>
+                      {t.cropNames[c.id]}
+                      {c.water && <small> {t.water}</small>}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="note">{loaded('climate') ? t.noCrops : t.loading}</p>
+              )}
+              <p className="note">{t.cropsNote}</p>
+            </article>
+            <article className="area-answer">
+              <h3>{t.solar}</h3>
+              {badge(LEVEL_CLASS[solar.level], t.levels.solar[solar.level])}
+              {reasons(solar.why)}
+            </article>
+          </div>
+        </section>
+
+        <section id="area-land" className="area-sec" aria-labelledby="area-land-h">
+          <h2 id="area-land-h" className="war__h2">
+            {t.landTitle}
+          </h2>
+          <div className="area-cols">
+            <div>
+              <h3 className="area-h3">{t.landCover}</h3>
+              {wait('land') ?? (
+                <ul className="area-bars">
+                  {[...(f.land?.shares ?? []), ...(f.land && f.land.water > 0.005 ? ([['water', f.land.water]] as const) : [])].slice(0, 6).map(([k, v]) => (
+                    <li key={k}>
+                      <span>{t.land[k]}</span>
+                      <span className="area-bars__bar" style={{ ['--w' as string]: `${Math.max(2, v * 100)}%` }} />
+                      <b>{nf(v * 100)}%</b>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="note">{t.sources.land}</p>
+            </div>
+            <div>
+              <h3 className="area-h3">{t.soilTitle}</h3>
+              {badge(LEVEL_CLASS[fert.level], t.fertility[fert.level])}
+              {wrb.status === 'wait' && <p className="note area-wait">{t.soilTypeWait}</p>}
+              {wrb.status === 'none' && <p className="note">{t.soilTypeNone}</p>}
+              {wait('soil') ?? reasons(fert.why)}
+              <p className="note">
+                {t.sources.soil}; {t.sources.soilType}
+              </p>
+            </div>
+          </div>
+          <h3 className="area-h3">{t.terrainTitle}</h3>
+          {wait('relief') ?? reasons(relief.why)}
+        </section>
+
+        <section id="area-water" className="area-sec" aria-labelledby="area-water-h">
+          <h2 id="area-water-h" className="war__h2">
+            {t.waterTitle}
+          </h2>
+          {badge(RISK_CLASS[flood.risk], t.flood[flood.risk])}
+          {reasons(flood.why)}
+          {(!loaded('water') || !loaded('osm') || !loaded('heights')) && <p className="note area-wait">{t.loading}</p>}
+          <p className="note">{t.waterMapNote}</p>
+        </section>
+
+        <section id="area-climate" className="area-sec" aria-labelledby="area-climate-h">
+          <h2 id="area-climate-h" className="war__h2">
+            {t.climateTitle}
+          </h2>
+          {wait('climate') ??
+            (f.climate && (
+              <>
+                <p className="city__lead">{t.climateText(nf(f.climate.rain), nf(f.climate.temp, 1), f.climate.growingMonths, nf(f.climate.frostDays), nf(f.climate.hottest), nf(f.climate.coldest), nf(f.climate.recordHot), nf(f.climate.recordCold))}</p>
+                <ClimateChart rain={f.climate.rainMonths} temp={f.climate.tempMonths} months={t.months} label={t.rainChart} nf={nf} />
+                <p className="note">{t.sources.climate}</p>
+              </>
+            ))}
+        </section>
+
+        <section id="area-fire" className="area-sec" aria-labelledby="area-fire-h">
+          <h2 id="area-fire-h" className="war__h2">
+            {t.fireTitle}
+          </h2>
+          {badge(RISK_CLASS[fire.risk], t.fire[fire.risk])}
+          {wait('fires') ?? reasons(fire.why)}
+          <p className="note">{t.sources.fires}</p>
+        </section>
+
+        <section id="area-people" className="area-sec" aria-labelledby="area-people-h">
+          <h2 id="area-people-h" className="war__h2">
+            {t.peopleTitle}
+          </h2>
+          {wait('osm') ??
+            (f.osm && (
+              <>
+                <h3 className="area-h3">{t.places}</h3>
+                {f.osm.places.length ? (
+                  <ul className="area-places">
+                    {f.osm.places.slice(0, 8).map((p) => (
+                      <li key={`${p.name}${p.lat}`}>
+                        <b>{p.name}</b> {p.inside ? t.inside : `${nf(p.km, p.km < 10 ? 1 : 0)} ${t.units.km}`}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="note">{t.noPlaces}</p>
+                )}
+                {reasons(house.why.filter((w) => ['road', 'noRoad', 'power'].includes(w.k)))}
+                {f.density !== undefined && f.density !== null && (
+                  <p className="note">
+                    {nf(f.density)} {t.units.perKm} · {t.sources.density}
+                  </p>
+                )}
+                <p className="note">{t.sources.osm}</p>
+              </>
+            ))}
+        </section>
+
+        {f.war && (
+          <section id="area-war" className="area-sec" aria-labelledby="area-war-h">
+            <h2 id="area-war-h" className="war__h2">
+              {t.warTitle}
+            </h2>
+            {f.war.occupiedEver || f.war.occupiedNow ? reasons(house.why.filter((w) => ['occupiedNow', 'frontNear', 'mines'].includes(w.k))) : <p className="city__lead">{t.warNone}</p>}
+            <p className="note">
+              {t.frontKm(f.war.frontKm)}
+              {f.war.borderKm !== null && ` ${t.borderKm(f.war.borderKm)}`}
+            </p>
+          </section>
+        )}
+
+        <AskArea factsText={factsText} ready={ready} />
+
+        <footer className="war__foot">
+          <p className="note">{t.method}</p>
+          <p className="note">{t.attribution}</p>
+        </footer>
+      </div>
+    </main>
+  );
+}
+
+/** Rain as bars and temperature as a line, month by month. */
+function ClimateChart({ rain, temp, months, label, nf }: { rain: number[]; temp: number[]; months: string[]; label: string; nf: (n: number, d?: number) => string }) {
+  const w = 600;
+  const h = 180;
+  const maxRain = Math.max(10, ...rain.filter(Number.isFinite));
+  const tMin = Math.min(0, ...temp.filter(Number.isFinite));
+  const tMax = Math.max(20, ...temp.filter(Number.isFinite));
+  const x = (i: number) => 30 + (i + 0.5) * ((w - 40) / 12);
+  const yT = (v: number) => 20 + (1 - (v - tMin) / (tMax - tMin)) * (h - 50);
+  return (
+    <figure className="area-chart">
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${label}: ${months.map((m, i) => `${m} ${nf(rain[i])} mm, ${nf(temp[i], 1)} °C`).join('; ')}`}>
+        {rain.map((r, i) => {
+          const bh = (r / maxRain) * (h - 50);
+          return <rect key={i} x={x(i) - 14} y={h - 30 - bh} width={28} height={bh} rx={3} className="area-chart__rain" />;
+        })}
+        {tMin < 0 && <line x1={20} x2={w - 10} y1={yT(0)} y2={yT(0)} className="area-chart__zero" />}
+        <polyline points={temp.map((v, i) => `${x(i)},${yT(v)}`).join(' ')} className="area-chart__temp" />
+        {temp.map((v, i) => (
+          <text key={i} x={x(i)} y={yT(v) - 8} className="area-chart__t">
+            {nf(v)}°
+          </text>
+        ))}
+        {months.map((m, i) => (
+          <text key={m} x={x(i)} y={h - 10} className="area-chart__m">
+            {m}
+          </text>
+        ))}
+      </svg>
+      <figcaption className="note">{label}</figcaption>
+    </figure>
+  );
+}
+
+/** Questions to Gemini with the user's own key, answered from the report's facts. */
+function AskArea({ factsText, ready }: { factsText: string; ready: boolean }) {
+  const t = useAreaText();
+  const { lang } = useI18n();
+  const [key, setKey] = useState(getGeminiKey);
+  const [draft, setDraft] = useState('');
+  const [question, setQuestion] = useState('');
+  const [state, setState] = useState<{ busy: boolean; answer: string | null; model: string; error: string | null }>({ busy: false, answer: null, model: '', error: null });
+  const ask = async () => {
+    if (!question.trim() || !key) return;
+    if (!ready) return setState({ busy: false, answer: null, model: '', error: t.errors.wait });
+    setState({ busy: true, answer: null, model: '', error: null });
+    try {
+      const r = await askGemini(key, factsText, question.trim(), lang);
+      setState({ busy: false, answer: r.text, model: r.model, error: null });
+    } catch (e) {
+      const kind = e instanceof GeminiError ? e.kind : 'other';
+      setState({ busy: false, answer: null, model: '', error: kind === 'other' ? `${t.errors.other}: ${e instanceof Error ? e.message : String(e)}` : t.errors[kind] });
+    }
+  };
+  return (
+    <section id="area-ask" className="area-sec area-ask" aria-labelledby="area-ask-h">
+      <h2 id="area-ask-h" className="war__h2">
+        {t.askTitle}
+      </h2>
+      <p className="city__lead">{t.askNote}</p>
+      {!key ? (
+        <form
+          className="area-ask__key"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!draft.trim()) return;
+            setGeminiKey(draft.trim());
+            setKey(draft.trim());
+            setDraft('');
+          }}
+        >
+          <label>
+            <span>{t.keyLabel}</span>
+            <input type="password" autoComplete="off" spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)} />
+          </label>
+          <button type="submit" className="chip-btn">
+            {t.keySave}
+          </button>
+          <a className="chip-btn" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
+            {t.keyGet} ↗
+          </a>
+          <p className="note">{t.keyNote}</p>
+        </form>
+      ) : (
+        <form
+          className="area-ask__form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void ask();
+          }}
+        >
+          <label>
+            <span>{t.question}</span>
+            <textarea rows={2} value={question} placeholder={t.placeholder} onChange={(e) => setQuestion(e.target.value)} />
+          </label>
+          <div className="area-ask__row">
+            <button type="submit" className="chip-btn area-ask__go" disabled={state.busy || !question.trim()}>
+              {state.busy ? t.asking : t.ask}
+            </button>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => {
+                setGeminiKey('');
+                setKey('');
+              }}
+            >
+              {t.keyForget}
+            </button>
+          </div>
+        </form>
+      )}
+      {state.error && <p className="note note--warn">{state.error}</p>}
+      {state.answer && (
+        <div className="area-ask__answer" aria-live="polite">
+          <p className="note">{t.answerBy(state.model)}</p>
+          {state.answer
+            .replace(/\*\*(.+?)\*\*/g, '$1')
+            .split(/\n+/)
+            .filter((p) => p.trim())
+            .map((p, i) => (
+              <p key={i}>{p.replace(/^\s*[-*]\s+/, '• ')}</p>
+            ))}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -6,7 +6,6 @@
 // - RefineryPlayer: a refinery burning after a strike: the days it burned and where its smoke went.
 
 import { useState, type ReactNode } from 'react';
-import { GLYPHS } from '../glyphs';
 
 /** A cloud of smoke: three puffs on a flat foot. */
 const SMOKE_KEY = 'M5.2 15a3.2 3.2 0 0 1-.4-6.4 4.4 4.4 0 0 1 8.4-1.4 3.6 3.6 0 0 1 3.5 4.4A2.6 2.6 0 0 1 15.6 15Z';
@@ -104,11 +103,7 @@ function PlayerFrame(p: {
           {p.smokeNote}
         </li>
         <li>
-          <span className="smoke-key smoke-key--fire" aria-hidden="true">
-            <svg viewBox="0 0 20 20" width="16" height="16" focusable="false">
-              <path d={GLYPHS.flame.d} fill="currentColor" fillRule="evenodd" />
-            </svg>
-          </span>
+          <span className="smoke-key smoke-key--fire" aria-hidden="true" />
           {t.legend.fire}
         </li>
         <li>

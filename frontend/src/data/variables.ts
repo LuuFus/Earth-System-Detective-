@@ -24,7 +24,7 @@ export type Imagery = {
    * Vector-tile point layers (`via: 'mvt'`): every satellite's layer of the day is drawn together,
    * each from the first day it has data. `layer` is the oldest, used for the thumbnail.
    */
-  satellites?: { layer: string; first: string; name: string }[];
+  satellites?: { layer: string; first: string; last?: string; name: string; matrix?: '500m' | '1km' }[];
   /**
    * Daily swath imagery with black gaps between orbits: the gaps are filled from another
    * satellite's image of the same day, the first entry whose `first` date has been reached.
@@ -469,11 +469,15 @@ export const variables: Variable[] = [
       day: 1,
       via: 'mvt',
       points: true,
-      // Suomi NPP stopped sending fires in 2026; NOAA-20 and NOAA-21 carry the same instrument.
+      // VIIRS (375 m) on three satellites, and MODIS (1 km) on Terra and Aqua, whose morning and
+      // night passes see fires VIIRS misses: together they are what the live 48-hour layer shows.
+      // Suomi NPP has sent no fires since 2 November 2026 (GIBS has no tiles after it).
       satellites: [
-        { layer: 'VIIRS_SNPP_Thermal_Anomalies_375m_All', first: '2012-01-20', name: 'Suomi NPP' },
+        { layer: 'VIIRS_SNPP_Thermal_Anomalies_375m_All', first: '2012-01-20', last: '2026-11-02', name: 'Suomi NPP' },
         { layer: 'VIIRS_NOAA20_Thermal_Anomalies_375m_All', first: '2020-01-01', name: 'NOAA-20' },
         { layer: 'VIIRS_NOAA21_Thermal_Anomalies_375m_All', first: '2024-01-17', name: 'NOAA-21' },
+        { layer: 'MODIS_Terra_Thermal_Anomalies_All', first: '2012-01-20', name: 'Terra (MODIS)', matrix: '1km' },
+        { layer: 'MODIS_Aqua_Thermal_Anomalies_All', first: '2012-01-20', name: 'Aqua (MODIS)', matrix: '1km' },
       ],
     },
     series: { kind: 'grid', file: 'fires/ukraine', unit: 1, combine: 'sum', coverage: { uk: 'Пожежі пораховано лише в межах України (архів NASA FIRMS по країнах).', en: 'Fires are counted inside Ukraine only (NASA FIRMS country archive).' } },

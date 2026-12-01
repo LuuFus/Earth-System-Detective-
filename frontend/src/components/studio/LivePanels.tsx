@@ -18,6 +18,7 @@ import { useSmokeText } from '../../i18n/smoke';
 import type { Light, WeatherField } from '../../state/explore';
 import { ClockRow } from './ClockRow';
 import { Icon } from './Icon';
+import { layersOn } from '../globe/mvt';
 import { WarLegend } from './Panels';
 import { WAR_KINDS } from '../../data/warEvents';
 import { GlyphBadge } from '../glyphs';
@@ -26,6 +27,8 @@ import { WeaponCatalogButton } from './WeaponCatalog';
 import { RussiaEconomyButton } from './RussiaEconomy';
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+/** The last day Suomi NPP sent fires (its fire layer on GIBS ends there). */
+const SNPP_LAST = '2026-11-02';
 
 export function Switch({ checked, onChange, label, note, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: ReactNode; note?: ReactNode; disabled?: boolean }) {
   return (
@@ -69,6 +72,8 @@ type FiresProps = {
   onArchiveDay: (date: string) => void;
   /** The comparison shutter is open: the live fires are hidden. */
   comparing: boolean;
+  /** The archive shows a day long past: the live fires (about now) are hidden meanwhile. */
+  liveHidden: boolean;
   liveFires: boolean;
   onLiveFires: (on: boolean) => void;
   manifest: LiveManifest | null;
@@ -96,7 +101,7 @@ export function FiresPanel(p: FiresProps) {
     const d = new Date(Date.parse(`${p.archiveDay}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
     if (d >= img.first && d <= img.last) p.onArchiveDay(d);
   };
-  const sats = p.archiveDay ? (img.satellites ?? []).filter((x) => p.archiveDay! >= x.first) : [];
+  const sats = p.archiveDay ? layersOn(img.satellites ?? [], p.archiveDay) : [];
   return (
     <>
       <section className="panel-sec fire-two">
@@ -138,10 +143,11 @@ export function FiresPanel(p: FiresProps) {
         )}
         {p.archiveDay && (
           <p className="note">
-            {two.sats(sats.map((x) => x.name).join(', '))} {p.archiveDay >= '2025-01-01' && two.snpp}
+            {two.sats(sats.map((x) => x.name).join(', '))} {p.archiveDay > SNPP_LAST && two.snpp}
           </p>
         )}
         {p.comparing && <p className="note note--warn">{two.compare}</p>}
+        {!p.comparing && p.liveFires && p.liveHidden && <p className="note note--warn">{two.pastDay}</p>}
       </section>
 
       <section className="panel-sec">
@@ -150,7 +156,7 @@ export function FiresPanel(p: FiresProps) {
           checked={p.liveFires}
           onChange={p.onLiveFires}
           label={t.fires.live}
-          note={p.comparing && p.liveFires ? t.fires.liveHidden : fires ? t.updated(ago(p.manifest!.built, lang)) : undefined}
+          note={p.comparing && p.liveFires ? t.fires.liveHidden : p.liveHidden && p.liveFires ? t.fires.livePast : fires ? t.updated(ago(p.manifest!.built, lang)) : undefined}
         />
         {!fires && p.manifestError && <p className="note">{t.noLive}</p>}
         {p.liveFires && fires && (
@@ -679,10 +685,15 @@ export function MapStyle({
   );
 }
 
-export function MapControls({ onZoom, onHome }: { onZoom: (factor: number) => void; onHome: () => void }) {
+export function MapControls({ onZoom, onHome, onSelect, selectLabel, selecting }: { onZoom: (factor: number) => void; onHome: () => void; onSelect?: () => void; selectLabel?: string; selecting?: boolean }) {
   const t = useLiveText().controls;
   return (
     <div className="map-controls" role="group">
+      {onSelect && (
+        <button type="button" className="map-controls__btn" aria-label={selectLabel} title={selectLabel} aria-pressed={!!selecting} onClick={onSelect}>
+          <Icon name="area" size={20} />
+        </button>
+      )}
       <button type="button" className="map-controls__btn" aria-label={t.home} title={t.home} onClick={onHome}>
         <Icon name="globe" size={20} />
       </button>

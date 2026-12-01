@@ -8,6 +8,8 @@ const Explore = lazy(() => import('./pages/Explore'));
 const WeatherMap = lazy(() => import('./pages/WeatherMap'));
 const MyCity = lazy(() => import('./pages/MyCity'));
 const War = lazy(() => import('./pages/War'));
+// MapLibre and the area's data load only with the area report.
+const Area = lazy(() => import('./pages/Area'));
 
 function ScrollManager() {
   const { pathname, hash } = useLocation();
@@ -53,6 +55,14 @@ export default function App() {
           element={
             <Suspense fallback={<main className="war" />}>
               <War />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/area"
+          element={
+            <Suspense fallback={<main className="war area" />}>
+              <Area />
             </Suspense>
           }
         />

@@ -57,6 +57,13 @@ const VOLCANOES: [number, number][] = [
 const near = (lat: number, lon: number, km: number) =>
   VOLCANOES.some(([a, b]) => Math.abs(a - lat) < 0.2 && distanceKm(lat, lon, a, b) < km);
 
+/** The distance to the nearest of the glowing volcanoes, km (Infinity when none is within a few degrees). */
+export function volcanoKm(lat: number, lon: number): number {
+  let best = Infinity;
+  for (const [a, b] of VOLCANOES) if (Math.abs(a - lat) < 3) best = Math.min(best, distanceKm(lat, lon, a, b));
+  return best;
+}
+
 const CELL = 1; // degrees
 /** A hotspot is the strongest cell and its neighbours; the next one starts at least this many cells away. */
 const REACH = 1;

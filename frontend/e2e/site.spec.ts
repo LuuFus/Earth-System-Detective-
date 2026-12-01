@@ -591,19 +591,9 @@ test('on a phone, the home and war pages fit the screen', async ({ page }) => {
 test('cities: the layer on the globe, cities typed into the analysis, two cities compared by everything', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/explore?b=1&on=cities&cam=49.00,31.00,1.6');
-  // City dots, names and population, drawn on their own canvas over the globe.
-  const names = page.locator('canvas.globe__cities');
-  await expect(names).toBeVisible({ timeout: 20_000 });
-  await expect
-    .poll(() =>
-      names.evaluate((c: HTMLCanvasElement) => {
-        const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-        let n = 0;
-        for (let i = 3; i < d.length; i += 4 * 16) if (d[i] > 0) n++;
-        return n;
-      }),
-    )
-    .toBeGreaterThan(300);
+  // City dots, names and population, drawn by the graphics card on the globe: the globe says how
+  // many cities it placed.
+  await expect.poll(async () => Number((await page.locator('.globe').getAttribute('data-city-marks')) ?? 0), { timeout: 20_000 }).toBeGreaterThan(10);
   // The search on the globe finds countries only; cities are typed into the analysis.
   const search = page.getByRole('combobox', { name: 'Пошук країни' });
   await search.fill('Харків');
@@ -717,4 +707,46 @@ test('map of Ukraine: strikes with fires, and the smoke of one on the map', asyn
   await player.getByText('Що з цим робити').click();
   await expect(player).toContainText('101');
   expect(errors).toEqual([]);
+});
+
+test('an area: framed on the globe with S, its report with numbers, answers, the map close up', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/explore?cam=49.30,33.80,1.12');
+  await expect(page.locator('canvas.globe__canvas')).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(3000);
+  // S starts the frame; a drag draws it and a card offers the report.
+  await page.keyboard.press('s');
+  await expect(page.locator('.area-select--hint')).toBeVisible();
+  await page.mouse.move(560, 330);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(560 + i * 8, 330 + i * 6);
+  await page.mouse.up();
+  const go = page.locator('.area-select__go');
+  await expect(go).toBeVisible();
+  await expect(page.locator('.area-select')).toContainText('км');
+  const href = await go.getAttribute('href');
+  expect(href).toMatch(/^\/area\?b=-?\d+\.\d+,-?\d+\.\d+,-?\d+\.\d+,-?\d+\.\d+$/);
+  await go.click();
+  await expect(page).toHaveURL(/\/area\?b=/);
+  await expect(page.locator('h1')).toBeVisible();
+  // The numbers arrive one by one; the climate (NASA POWER) and the soil (our own tiles) come first.
+  const tally = page.locator('.area-tally');
+  await expect(tally).toContainText('мм', { timeout: 60_000 });
+  await expect(tally).toContainText('г/кг', { timeout: 60_000 });
+  // The four answers, each with its level.
+  await expect(page.locator('.area-answer')).toHaveCount(4);
+  await expect(page.locator('.area-answer .area-badge').first()).not.toHaveText('Мало даних', { timeout: 60_000 });
+  await expect(page.locator('.area-crops li').first()).toBeVisible({ timeout: 60_000 });
+  // The map: Sentinel-2 and, close up, Esri.
+  await expect(page.locator('.area-map canvas')).toBeVisible();
+  // Questions to Gemini need the visitor's own key.
+  await expect(page.locator('#area-ask input[type=password]')).toBeVisible();
+  expect(errors.filter((e) => !/overpass|photon|isric|Failed to load resource/i.test(e))).toEqual([]);
+});
+
+test('an area too big, or no area: the report says what to do', async ({ page }) => {
+  await page.goto('/area?b=40,20,48,40');
+  await expect(page.locator('.city__lead')).toContainText('завелика');
+  await page.goto('/area');
+  await expect(page.getByRole('link', { name: 'Виділити на глобусі' })).toBeVisible();
 });

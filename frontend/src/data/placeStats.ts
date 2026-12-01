@@ -79,16 +79,20 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
-/** Values of a GIBS layer at every pixel inside the circle (in the layer's display unit). */
-export async function sampleLayer(id: VariableId, date: string, lat: number, lon: number, radiusKm: number): Promise<number[]> {
+/**
+ * Values of a GIBS layer at every pixel inside the circle (in the layer's display unit); `box`
+ * instead takes every pixel inside a latitude and longitude box (the circle is then the box's).
+ */
+export async function sampleLayer(id: VariableId, date: string, lat: number, lon: number, radiusKm: number, box?: { s: number; w: number; n: number; e: number }): Promise<number[]> {
   const img = variableById[id].imagery;
   const map = await loadColorMap(id);
   if (!img || !map) return [];
   const z = Math.min(MAX_LEVEL[img.matrixSet] ?? 5, 6);
   const span = tileSpan(z);
   const px = span / TILE;
-  const dLat = radiusKm / 111.2;
-  const dLon = radiusKm / (111.2 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)));
+  const dLat = box ? (box.n - box.s) / 2 : radiusKm / 111.2;
+  const dLon = box ? (box.e - box.w) / 2 : radiusKm / (111.2 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)));
+  const inside = (plat: number, plon: number) => (box ? plat >= box.s && plat <= box.n && plon >= box.w && plon <= box.e : distanceKm(lat, lon, plat, plon) <= radiusKm);
   const r0 = Math.floor((90 - (lat + dLat)) / span);
   const r1 = Math.floor((90 - (lat - dLat)) / span);
   const c0 = Math.floor((lon - dLon + 180) / span);
@@ -117,7 +121,7 @@ export async function sampleLayer(id: VariableId, date: string, lat: number, lon
         const plat = north - (y + 0.5) * px;
         for (let x = x0; x <= x1; x++) {
           const plon = west + (x + 0.5) * px;
-          if (distanceKm(lat, lon, plat, plon) > radiusKm) continue;
+          if (!inside(plat, plon)) continue;
           const k = (y * TILE + x) * 4;
           if (data[k + 3] < 128) continue;
           const hit = lookup(map, data[k], data[k + 1], data[k + 2]);
@@ -160,13 +164,13 @@ export function lastJuly(last: string): string {
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 const osmCache = new Map<string, Promise<{ industry: number; works: number } | null>>();
 
-async function overpass(query: string): Promise<{ elements?: { tags?: { total?: string } }[] } | null> {
+export async function overpass<T = { elements?: { tags?: { total?: string } }[] }>(query: string, ms = 25_000): Promise<T | null> {
   for (const url of OVERPASS) {
     const ctrl = new AbortController();
-    const timer = window.setTimeout(() => ctrl.abort(), 25_000);
+    const timer = window.setTimeout(() => ctrl.abort(), ms);
     try {
       const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal: ctrl.signal });
-      if (r.ok) return (await r.json()) as { elements?: { tags?: { total?: string } }[] };
+      if (r.ok) return (await r.json()) as T;
     } catch {
       // busy or too slow: the next server
     } finally {

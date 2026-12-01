@@ -220,6 +220,24 @@ function fillGaps(canvas: HTMLCanvasElement, width: number, height: number, leve
 
 type Canvas = { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; texture: THREE.CanvasTexture };
 
+/**
+ * One pixel of a tile, read through a 1 x 1 canvas in main memory. The readout under the pointer used
+ * to read the layer's big canvas, which lives on the graphics card: each read copied all of it back
+ * (100-400 ms with fires on, on every move of the mouse) and the browser then kept it in slow memory.
+ */
+const probe = typeof document === 'undefined' ? null : document.createElement('canvas');
+function pixelOf(img: Pic, x: number, y: number): [number, number, number, number] | null {
+  if (!probe) return null;
+  probe.width = probe.height = 1;
+  const ctx = probe.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  const k = (img.width || TILE) / TILE;
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.drawImage(img, Math.floor(x * k), Math.floor(y * k), 1, 1, 0, 0, 1, 1);
+  const d = ctx.getImageData(0, 0, 1, 1).data;
+  return [d[0], d[1], d[2], d[3]];
+}
+
 function makeCanvas(width: number, height: number, anisotropy: number): Canvas {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -233,6 +251,30 @@ function makeCanvas(width: number, height: number, anisotropy: number): Canvas {
 }
 
 type Range = { c0: number; c1: number; r0: number; r1: number; count: number };
+/** A part of a canvas, in its pixels: x, y, width, height. */
+export type Rect = [number, number, number, number];
+/**
+ * Copies parts of a canvas into the GPU texture already made from it (the renderer does it). A
+ * whole close-up is up to 40 tiles (12 million pixels): sending all of it again for every tile that
+ * arrived cost about half a second of a two-second turn of the globe.
+ */
+export type RectUpload = (texture: THREE.Texture, canvas: HTMLCanvasElement, rects: Rect[]) => void;
+
+/** A drawn area as whole pixels inside the canvas. */
+function pixelRect(x: number, y: number, w: number, h: number, canvas: HTMLCanvasElement): Rect {
+  const x0 = Math.max(0, Math.floor(x));
+  const y0 = Math.max(0, Math.floor(y));
+  const x1 = Math.min(canvas.width, Math.ceil(x + w));
+  const y1 = Math.min(canvas.height, Math.ceil(y + h));
+  return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)];
+}
+
+/** Whether these parts add up to so much of the canvas that one whole upload is cheaper. */
+function covers(rects: Rect[], canvas: HTMLCanvasElement): boolean {
+  let area = 0;
+  for (const r of rects) area += r[2] * r[3];
+  return area > 0.45 * canvas.width * canvas.height;
+}
 
 /**
  * Global map plus a close-up patch for one GIBS layer. Uploads to the GPU are batched,
@@ -259,6 +301,9 @@ export class TiledLayer {
   /** Bounds of the patch being loaded; they take effect when it is complete. */
   private nextBounds: [number, number, number, number] | null = null;
   private patchCommitted = true;
+  /** Level of the close-up being loaded, and of the one on screen (-1: none). */
+  private patchZ = -1;
+  private shownZ = -1;
   private patchPending = 0;
   private patchTimer = 0;
   private globalTimer = 0;
@@ -268,6 +313,14 @@ export class TiledLayer {
   private patchGen = 0;
   private dirtyGlobal = false;
   private dirtyPatch = false;
+  /** Tiles drawn since the last upload, and whether the GPU copy needs the whole canvas anyway. */
+  private globalRects: Rect[] = [];
+  private globalWhole = true;
+  private patchRects: Rect[] = [];
+  /** Which close-up the GPU texture holds in full (its patch key), so single tiles can be added to it. */
+  private patchUploaded = '';
+  /** Set by the globe: uploads parts of a canvas; without it every upload sends the whole canvas. */
+  upload: RectUpload | null = null;
   private flushTimer = 0;
   /** Last view, so a layer can be preloaded for it. */
   private lastBox: Box | null = null;
@@ -318,6 +371,9 @@ export class TiledLayer {
       this.bounds.set(0, 0, 0, 0);
       this.global.ctx.clearRect(0, 0, this.global.canvas.width, this.global.canvas.height);
       this.global.texture.needsUpdate = true;
+      // That uploads the whole canvas; tiles drawn after it go up as their own squares.
+      this.globalWhole = false;
+      this.globalRects = [];
       this.onChange();
       return;
     }
@@ -327,6 +383,9 @@ export class TiledLayer {
       this.globalOnScreen = true;
       this.global.ctx.clearRect(0, 0, this.global.canvas.width, this.global.canvas.height);
       this.global.texture.needsUpdate = true;
+      // That uploads the whole canvas; tiles drawn after it go up as their own squares.
+      this.globalWhole = false;
+      this.globalRects = [];
       this.patchShown = '';
       this.bounds.set(0, 0, 0, 0);
       this.onChange();
@@ -358,6 +417,9 @@ export class TiledLayer {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(back, 0, 0);
       this.global.texture.needsUpdate = true;
+      // That uploads the whole canvas; tiles drawn after it go up as their own squares.
+      this.globalWhole = false;
+      this.globalRects = [];
       // A close-up of the old layer must not stay over the new one; but for points (fires) the
       // global picture is drawn at a far coarser scale and its dots would show huge, so the old
       // close-up stays until the new one is complete.
@@ -406,6 +468,7 @@ export class TiledLayer {
     ctx.drawImage(small, 0, 0, width, height, 0, 0, canvas.width, canvas.height);
     if (!offscreen) {
       this.dirtyGlobal = true;
+      this.globalWhole = true;
       this.scheduleFlush();
     }
   }
@@ -416,9 +479,10 @@ export class TiledLayer {
     const s = tileSpan(z);
     const cols = Math.ceil(360 / s);
     const rows = Math.ceil(180 / s);
-    const drawn = () => {
+    const drawn = (x: number, y: number, w: number, h: number) => {
       if (offscreen) return; // the swap uploads it
       this.dirtyGlobal = true;
+      this.globalRects.push(pixelRect(x, y, w, h, canvas));
       this.scheduleFlush();
     };
     if (source.area) {
@@ -428,7 +492,7 @@ export class TiledLayer {
           if (gen !== this.globalGen) return;
           ctx.clearRect(x, y, w, h);
           ctx.drawImage(img, x, y, w, h);
-          drawn();
+          drawn(x, y, w, h);
         }),
       );
     }
@@ -442,7 +506,7 @@ export class TiledLayer {
           const h = (s / 180) * canvas.height;
           if (source.transparent) ctx.clearRect(x, y, w, h);
           ctx.drawImage(img, x, y, w, h);
-          drawn();
+          drawn(x, y, w, h);
         });
         this.track(job, this.globalJobs);
         jobs.push(job);
@@ -466,6 +530,26 @@ export class TiledLayer {
 
   /** The colour drawn at a point (UV of the globe), from the close-up where it covers the point. */
   sample(u: number, v: number): [number, number, number, number] | null {
+    const source = this.source;
+    if (source && !source.area && source.native === undefined) {
+      // From the tile itself: the close-up's level (or a coarser one already loaded), else the global level.
+      const lon = u * 360 - 180;
+      const lat = v * 180 - 90;
+      const b = this.bounds;
+      const inPatch = this.shownZ > this.globalLevel && b.z > b.x && u >= b.x && u <= b.z && v >= b.y && v <= b.w;
+      const levels: number[] = [];
+      if (inPatch) for (let z = this.shownZ; z > this.globalLevel && z >= this.shownZ - 4; z--) levels.push(z);
+      levels.push(this.globalLevel);
+      for (const z of levels) {
+        const s = tileSpan(z);
+        const c = Math.floor((lon + 180) / s);
+        const r = Math.floor((90 - lat) / s);
+        const img = ready.get(tileKey(source, z, r, c));
+        if (!img) continue;
+        return pixelOf(img, ((lon + 180) / s - c) * TILE, ((90 - lat) / s - r) * TILE);
+      }
+      return null;
+    }
     const read = (canvas: HTMLCanvasElement, x: number, y: number) => {
       const ctx = canvas.getContext('2d');
       if (!ctx || x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return null;
@@ -496,6 +580,7 @@ export class TiledLayer {
     const key = `${source.id}|${z}|${range.c0},${range.c1},${range.r0},${range.r1}`;
     if (key === this.patchKey) return;
     this.patchKey = key;
+    this.patchZ = z;
     const gen = ++this.patchGen;
     this.dropPatchJobs();
 
@@ -577,6 +662,7 @@ export class TiledLayer {
                 .then((img) => {
                   if (!img || gen !== this.patchGen) return;
                   ctx.drawImage(img, x, y, wPx, hPx);
+                  this.patchRects.push(pixelRect(x, y, wPx, hPx, canvas));
                   const mc = Math.max(0, 2 * C - range.c0);
                   const mr = Math.max(0, 2 * R - range.r0);
                   mask.ctx.fillRect(mc, mr, Math.min(cols, 2 * C + 2 - range.c0) - mc, Math.min(rows, 2 * R + 2 - range.r0) - mr);
@@ -631,6 +717,7 @@ export class TiledLayer {
             // A stretched parent may sit under this tile; transparent layers must not show it through.
             if (source.transparent) ctx.clearRect((c - range.c0) * TILE, (r - range.r0) * TILE, TILE, TILE);
             ctx.drawImage(img, (c - range.c0) * TILE, (r - range.r0) * TILE, TILE, TILE);
+            this.patchRects.push([(c - range.c0) * TILE, (r - range.r0) * TILE, TILE, TILE]);
             mask.ctx.fillRect(c - range.c0, r - range.r0, 1, 1);
             this.dirtyPatch = true;
             if (this.patchCommitted) this.scheduleFlush();
@@ -662,6 +749,7 @@ export class TiledLayer {
     this.patchCommitted = true;
     window.clearTimeout(this.patchTimer);
     this.patchShown = sourceId;
+    this.shownZ = this.patchZ;
     this.dirtyPatch = true;
     this.scheduleFlush();
   }
@@ -755,6 +843,9 @@ export class TiledLayer {
     window.clearTimeout(this.patchTimer);
     this.dropPatchJobs();
     this.patchShown = '';
+    this.shownZ = -1;
+    this.patchUploaded = '';
+    this.patchRects = [];
     this.bounds.set(0, 0, 0, 0);
     this.onChange();
   }
@@ -807,14 +898,28 @@ export class TiledLayer {
     // Upload at most every 120 ms while tiles stream in; the last batch flushes right after.
     this.flushTimer = window.setTimeout(() => {
       this.flushTimer = 0;
-      if (this.dirtyGlobal) this.global.texture.needsUpdate = true;
+      if (this.dirtyGlobal) {
+        // The tiles that arrived, or the whole map when it was redrawn (or most of it changed).
+        if (this.globalWhole || !this.upload || covers(this.globalRects, this.global.canvas)) this.global.texture.needsUpdate = true;
+        else this.upload(this.global.texture, this.global.canvas, this.globalRects);
+        this.globalWhole = false;
+        this.globalRects = [];
+      }
       if (this.dirtyPatch && this.patchCommitted) {
         if (this.nextBounds) {
           this.bounds.set(...this.nextBounds);
           this.nextBounds = null;
         }
         this.syncSizes();
-        this.patch.texture.needsUpdate = this.mask.texture.needsUpdate = true;
+        // A new close-up goes up whole; tiles arriving after it only add their own squares.
+        if (this.patchUploaded === this.patchKey && this.upload && this.patchRects.length && !covers(this.patchRects, this.patch.canvas)) {
+          this.upload(this.patch.texture, this.patch.canvas, this.patchRects);
+        } else {
+          this.patch.texture.needsUpdate = true;
+          this.patchUploaded = this.patchKey;
+        }
+        this.patchRects = [];
+        this.mask.texture.needsUpdate = true;
         this.dirtyPatch = false;
       }
       this.dirtyGlobal = false;
