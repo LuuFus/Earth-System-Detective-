@@ -788,7 +788,7 @@ export default function MapPage() {
         id: 'fires-dot',
         type: 'circle',
         source: 'fires',
-        maxzoom: 5.5,
+        maxzoom: 7.5,
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, ['interpolate', ['linear'], ['get', 'frp'], 0, 1.5, 100, 3], 7.5, ['interpolate', ['linear'], ['get', 'frp'], 0, 3.6, 100, 7]],
           'circle-color': ['interpolate', ['linear'], ['get', 'age'], 0, '#fff3b0', 6, '#ff9f1a', 24, '#ff5a1a', 48, '#b3261e'],
@@ -802,11 +802,10 @@ export default function MapPage() {
         id: 'fires-icon',
         type: 'symbol',
         source: 'fires',
-        minzoom: 5.5,
+        minzoom: 7.5,
         layout: {
           'icon-image': ['step', ['get', 'age'], 'flame-0', 6, 'flame-1', 24, 'flame-2'],
-          // Small flames over a region, full ones close up; the strongest fires the biggest.
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 5.5, ['interpolate', ['linear'], ['get', 'frp'], 0, 0.45, 30, 0.6, 300, 0.85], 8, ['interpolate', ['linear'], ['get', 'frp'], 0, 0.75, 30, 0.95, 300, 1.3]],
+          'icon-size': ['interpolate', ['linear'], ['get', 'frp'], 0, 0.75, 30, 0.95, 300, 1.3],
           'icon-anchor': 'bottom',
           'icon-allow-overlap': true,
           'symbol-sort-key': ['get', 'frp'],
@@ -1675,6 +1674,8 @@ export default function MapPage() {
       {fireCard && fireAt(fireCard.i) && (
         <FireCard
           fire={fireAt(fireCard.i)!}
+          where={{ kind: 'live', fires: fires!, index: fireCard.i, built: manifest?.built ?? new Date().toISOString() }}
+          frame={frame}
           x={fireCard.x}
           y={fireCard.y}
           town={(() => {

@@ -27,13 +27,17 @@ const hintIcon = (name: string) =>
     : `<svg viewBox="0 0 20 20" width="16" height="16" focusable="false"><path d="${iconPath(name)}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 /** Badges of one group closer than this on screen (px) show as one, with their number. */
 const GROUP_PX = 30;
-import { stackSource, TiledLayer, tiledGlsl, tiledUniforms, wmtsSource, type Box, type TileSource } from './globe/tiles';
+import { stackSource, TiledLayer, tiledGlsl, tiledUniforms, wmtsSource, type Box, type RectUpload, type TileSource } from './globe/tiles';
 
 /** Where the camera starts: over Ukraine, pulled back to show the whole disc. */
 const START = { lat: 42, lon: 28 };
 /** About 95 km above the surface: the Landsat base map has detail down to there. */
 const MIN_DISTANCE = 1.015;
 const MAX_DISTANCE = 9;
+/** The lowest pixel ratio the globe drops to while it moves, and the frame times that move it. */
+const MIN_RATIO = 0.75;
+const SLOW_MS = 28;
+const FAST_MS = 13;
 /** Below this distance the close-up tiles start. */
 const DETAIL_FROM = 2.6;
 /** Big countries are named from this far out, the rest from LABELS_ALL. */
@@ -51,6 +55,11 @@ const SEAS_FROM = [9, 3.4, 2.6, 2.0, 1.6, 1.4];
 const RIVERS_FROM = [3.0, 3.0, 2.6, 2.2, 1.9, 1.7, 1.5, 1.4, 1.3, 1.3];
 /** Lines on the globe sit this far above the sphere so the flat map facets never cover them. */
 const LINE_RADIUS = 1.0006;
+/**
+ * Names, marks and the A/B pins sit on the ground itself: lifted even 25 km above it (1.004) they
+ * slid against the map as the view turned and came close, and a pin no longer stayed on its place.
+ */
+const MARK_RADIUS = 1;
 /**
  * Base map: NASA Blue Marble (500 m) down to its finest level, then the Landsat WELD global mosaic
  * (30 m, 1998-2000 composite) for close views. Blue Marble itself is a 2004 composite.
@@ -110,6 +119,10 @@ export type GlobeLight = 'flat' | 'sun' | 'night';
 /** A weather field painted on an equirectangular canvas (lon -180..180, lat 90..-90). */
 export type GlobeField = { canvas: HTMLCanvasElement; key: string; opacity: number };
 export type GlobeWind = { key: string; sample: WindSampler };
+/** An area chosen on the globe with a frame: a box of latitude and longitude. */
+export type GlobeBox = { s: number; w: number; n: number; e: number };
+/** A fire picked on the globe: a point of the live layer (its index) or of the archive day's layer. */
+export type GlobeFire = { lat: number; lon: number; index: number | null; archive: boolean };
 /** A city of the Cities layer: a dot and its name, bigger cities from farther out. */
 export type GlobeCity = { id: number; uk: string; en: string; lat: number; lon: number; pop: number };
 export type { GlobePoints, Stations as GlobeStations };
@@ -124,6 +137,9 @@ export type GlobeApi = {
   zoomBy: (factor: number) => void;
   /** Back to the whole planet. */
   home: () => void;
+  /** Starts choosing an area: the next drag draws a frame instead of turning the globe (Escape stops). */
+  startSelect: () => void;
+  cancelSelect: () => void;
   /** Fire story clock, hours since the story start (cheap: one uniform). */
   setStoryTime: (hours: number) => void;
   /** The colour of the map layer at a place (RGBA), to read its value from the layer's colour map. */
@@ -175,6 +191,15 @@ type Props = {
   /** The Cities layer, and a click on one of its cities. */
   cities?: GlobeCity[] | null;
   onCity?: (id: number) => void;
+  /** A click on a fire (a live point or the archive layer's), with where on screen; and whether one is under the pointer. */
+  onFire?: (fire: GlobeFire, x: number, y: number) => void;
+  onFireHover?: (on: boolean) => void;
+  /** Clicks on fires open their card (off while places are being picked for the analysis). */
+  firePick?: boolean;
+  /** An area framed on the globe (null: the frame was cancelled or missed the Earth). */
+  onSelect?: (box: GlobeBox | null) => void;
+  /** The chosen area, drawn as a frame on the globe. */
+  area?: GlobeBox | null;
   /** Second vector layer: the front line (DeepState). */
   front?: GlobeVector | null;
   field?: GlobeField | null;
@@ -432,6 +457,8 @@ type Api = GlobeApi & {
   setField: (field: GlobeField | null) => void;
   setWind: (wind: GlobeWind | null) => void;
   setCities: (cities: GlobeCity[] | null) => void;
+  setFirePick: (on: boolean) => void;
+  setArea: (box: GlobeBox | null) => void;
   dispose: () => void;
 };
 
@@ -442,6 +469,9 @@ type Callbacks = {
   onRadHover: (index: number, x: number, y: number) => void;
   onRadPick: (index: number) => void;
   onCity: (id: number) => void;
+  onFire: (fire: GlobeFire, x: number, y: number) => void;
+  onFireHover: (on: boolean) => void;
+  onSelect: (box: GlobeBox | null) => void;
   onHover: (point: GlobePoint | null) => void;
   onPick: (point: GlobePoint) => void;
   onView: (view: GlobeView) => void;
@@ -493,7 +523,13 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     fail(`shader: ${log.split('\n')[0].slice(0, 200) || 'compile error'}`);
   };
   renderer.domElement.addEventListener('webglcontextlost', () => fail('WebGL context lost'));
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Full sharpness at rest. While the view turns on a graphics card that cannot keep up, the globe is
+  // drawn with fewer pixels (down to MIN_RATIO) and sharp again as soon as it rests: a weak laptop
+  // drew a 150% screen with fires and cities at a few frames a second.
+  const fullRatio = Math.min(window.devicePixelRatio, 2);
+  let ratio = fullRatio;
+  let movingRatio = fullRatio;
+  renderer.setPixelRatio(fullRatio);
   renderer.setClearColor(readToken('--color-void', '#03060f'));
   renderer.domElement.className = 'globe__canvas';
   host.appendChild(renderer.domElement);
@@ -524,16 +560,45 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     if (before !== pending > 0) cb.onLoading(pending > 0);
   };
 
+  // Tiles that arrive after a layer is on screen go to the GPU as their own squares: copied (on the
+  // graphics card) into a small canvas and from it into the texture with three.js
+  // copyTextureToTexture, the mipmaps made once per batch.
+  const scratch = document.createElement('canvas');
+  const scratchTexture = new THREE.Texture(scratch);
+  const scratchAt = new THREE.Vector2();
+  const uploadRects: RectUpload = (texture, canvas, rects) => {
+    const ctx = scratch.getContext('2d')!;
+    const auto = texture.mipmapsAutoUpdate;
+    rects.forEach(([x, y, w, h], i) => {
+      if (w <= 0 || h <= 0) return;
+      if (scratch.width !== w || scratch.height !== h) {
+        scratch.width = w;
+        scratch.height = h;
+      } else ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(canvas, x, y, w, h, 0, 0, w, h);
+      // The texture is flipped (row 0 at the bottom), so the square's place is counted from below.
+      texture.mipmapsAutoUpdate = auto && i === rects.length - 1;
+      renderer.copyTextureToTexture(scratchTexture, texture, null, scratchAt.set(x, canvas.height - y - h));
+    });
+    texture.mipmapsAutoUpdate = auto;
+    requestRender();
+  };
+  const makeTiled = (maxPatchTiles?: number) => {
+    const layer = new TiledLayer(2, anisotropy, requestRender, onLoading, maxPatchTiles);
+    layer.upload = uploadRects;
+    return layer;
+  };
+
   // Layers
   // The global map stays coarse (level 2, about 15 km a pixel): that is sharp enough for the whole
   // globe, and closer views get the close-up patch. A finer global level cost ~5 MB at start.
-  const base = new TiledLayer(2, anisotropy, requestRender, onLoading);
+  const base = makeTiled();
   base.noData.value = 0.0012; // 4/255 in sRGB: open sea in the Landsat mosaic is pure black, water is brighter
-  const imagery = new TiledLayer(2, anisotropy, requestRender, onLoading, 30);
+  const imagery = makeTiled(30);
   base.setSource(BASE);
   // City lights for the night side and hill shading for the relief style: loaded when used.
-  const night = new TiledLayer(2, anisotropy, requestRender, onLoading);
-  const shade = new TiledLayer(2, anisotropy, requestRender, onLoading);
+  const night = makeTiled();
+  const shade = makeTiled();
   let light: GlobeLight = 'flat';
   let relief = false;
   const sunWorld = new THREE.Vector3(1, 0, 0);
@@ -637,6 +702,8 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     uSide: { value: 0 },
     ...tiledUniforms('uImg', imagery),
   };
+  /** The main map layer is a point layer (the fires of an archive day). */
+  let imageryPoints = false;
   const imageryMesh = new THREE.Mesh(
     sphere,
     new THREE.ShaderMaterial({
@@ -653,7 +720,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
   scene.add(imageryMesh);
 
   // The left side of the before/after shutter: a second imagery layer.
-  const imageryL = new TiledLayer(2, anisotropy, requestRender, onLoading, 30);
+  const imageryL = makeTiled(30);
   const imageryUniformsL = {
     uOpacity: { value: 0.9 },
     uTint: { value: new THREE.Vector4(0, 0, 0, 0) },
@@ -683,7 +750,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
   type ExtraLayer = { layer: TiledLayer; mesh: THREE.Mesh; uniforms: typeof imageryUniforms };
   const extras: ExtraLayer[] = [];
   const makeExtra = (): ExtraLayer => {
-    const layer = new TiledLayer(2, anisotropy, requestRender, onLoading, 30);
+    const layer = makeTiled(30);
     const uniforms = {
       uOpacity: { value: 0.9 },
       uTint: { value: new THREE.Vector4(0, 0, 0, 0) },
@@ -890,7 +957,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     el.className = c.big ? 'globe__label globe__label--big' : 'globe__label';
     el.textContent = names.of(c.code) ?? c.name;
     const obj = new CSS2DObject(el);
-    obj.position.copy(fromLatLon(c.lat, c.lon, 1.01));
+    obj.position.copy(fromLatLon(c.lat, c.lon, MARK_RADIUS));
     obj.visible = false;
     scene.add(obj);
     return {
@@ -945,6 +1012,9 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
   };
   let rivers: LineSegments2 | null = null;
   let outlineObjects: LineSegments2[] = [];
+  /** The outlines asked for, and the chosen area's frame drawn with them. */
+  let baseOutlines: GlobeOutline[] = [];
+  let areaOutline: GlobeOutline[] = [];
   let borderObjects: { line: LineSegments2; coast: boolean }[] = [];
   // Regions from a closer view, raions closer still: thin, faint and with no halo, never mistaken
   // for a border (dashes on the sphere break up into loose strokes, so these are solid).
@@ -1027,7 +1097,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     const box = distance < DETAIL_FROM ? visibleBox() : null;
     lastRefresh = performance.now();
     // Screen pixels, counting display scaling: a 150% screen needs sharper tiles.
-    const px = host.clientWidth * Math.max(1.25, renderer.getPixelRatio());
+    const px = host.clientWidth * Math.max(1.25, fullRatio);
     base.updateView(box, px);
     if (imageryMesh.visible) imagery.updateView(box, px);
     if (imageryMeshL.visible) imageryL.updateView(box, px);
@@ -1078,8 +1148,110 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
   const cityAt = (e: PointerEvent) => {
     if (!cityLayer.active) return -1;
     const rect = canvas.getBoundingClientRect();
-    return cityLayer.hit(e.clientX - rect.left, e.clientY - rect.top);
+    flowDir.copy(camera.position).normalize();
+    return cityLayer.hit(e.clientX - rect.left, e.clientY - rect.top, flowView);
   };
+  /** Kilometres a screen pixel covers in the middle of the view. */
+  const kmPerPixel = () => {
+    const vHalf = THREE.MathUtils.degToRad(camera.fov / 2);
+    return ((2 * Math.tan(vHalf) * (camera.position.length() - 1)) / Math.max(1, host.clientHeight)) * 6371;
+  };
+  /** A fire drawn at a place: a point of the live (or story) layer near it, or the archive layer's colour there. */
+  let firePick = true;
+  const fireNear = (lat: number, lon: number): GlobeFire | null => {
+    if (!firePick) return null;
+    const km = Math.max(0.4, kmPerPixel() * 7);
+    const i = firePoints.nearest(lat, lon, km);
+    if (i !== null) {
+      const at = firePoints.pointAt(i)!;
+      return { lat: at.lat, lon: at.lon, index: i, archive: false };
+    }
+    if (imageryMesh.visible && imageryPoints) {
+      const c = imagery.sample((lon + 180) / 360, (lat + 90) / 180);
+      if (c && c[3] > 40) return { lat, lon, index: null, archive: true };
+    }
+    return null;
+  };
+  // Choosing an area: a frame dragged on the screen; the box is what the frame's edges cover.
+  let selecting = false;
+  let frameFrom: { x: number; y: number } | null = null;
+  const frame = document.createElement('div');
+  frame.className = 'globe__frame';
+  frame.hidden = true;
+  host.appendChild(frame);
+  const endSelect = () => {
+    selecting = false;
+    frameFrom = null;
+    frame.hidden = true;
+    controls.enabled = !flight;
+    host.classList.remove('globe--selecting');
+  };
+  const onSelectKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && selecting) {
+      endSelect();
+      cb.onSelect(null);
+    }
+  };
+  window.addEventListener('keydown', onSelectKey);
+  /** The latitude and longitude box under a screen rectangle (CSS pixels of the canvas). */
+  const boxUnder = (x0: number, y0: number, x1: number, y1: number): GlobeBox | null => {
+    const rect = canvas.getBoundingClientRect();
+    const lats: number[] = [];
+    const lons: number[] = [];
+    const steps = 12;
+    for (let i = 0; i <= steps; i++) {
+      for (let j = 0; j <= steps; j++) {
+        // The edges and the inside: a frame bigger than the disc still finds the ground in it.
+        const sx = x0 + ((x1 - x0) * i) / steps;
+        const sy = y0 + ((y1 - y0) * j) / steps;
+        pointer.set((sx / rect.width) * 2 - 1, -(sy / rect.height) * 2 + 1);
+        const p = pointAt();
+        if (p) {
+          lats.push(p.lat);
+          lons.push(p.lon);
+        }
+      }
+    }
+    if (lats.length < 4) return null;
+    const w = Math.min(...lons);
+    const e = Math.max(...lons);
+    if (e - w > 180) return null; // across the date line
+    return { s: Math.min(...lats), n: Math.max(...lats), w, e };
+  };
+  const onSelectDown = (e: PointerEvent) => {
+    if (!selecting) return;
+    const rect = canvas.getBoundingClientRect();
+    frameFrom = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    canvas.setPointerCapture(e.pointerId);
+    frame.hidden = false;
+    Object.assign(frame.style, { left: `${frameFrom.x}px`, top: `${frameFrom.y}px`, width: '0px', height: '0px' });
+    e.stopImmediatePropagation();
+  };
+  const onSelectMove = (e: PointerEvent) => {
+    if (!selecting || !frameFrom) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    Object.assign(frame.style, { left: `${Math.min(x, frameFrom.x)}px`, top: `${Math.min(y, frameFrom.y)}px`, width: `${Math.abs(x - frameFrom.x)}px`, height: `${Math.abs(y - frameFrom.y)}px` });
+    e.stopImmediatePropagation();
+  };
+  const onSelectUp = (e: PointerEvent) => {
+    if (!selecting || !frameFrom) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const from = frameFrom;
+    e.stopImmediatePropagation();
+    endSelect();
+    // A click, not a drag: nothing chosen.
+    if (Math.abs(x - from.x) < 6 || Math.abs(y - from.y) < 6) return cb.onSelect(null);
+    cb.onSelect(boxUnder(Math.min(x, from.x), Math.min(y, from.y), Math.max(x, from.x), Math.max(y, from.y)));
+  };
+  // In the capture phase, before OrbitControls and the click handlers see the pointer.
+  canvas.addEventListener('pointerdown', onSelectDown, true);
+  canvas.addEventListener('pointermove', onSelectMove, true);
+  canvas.addEventListener('pointerup', onSelectUp, true);
+  let fireHovered = false;
   const onMove = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' || e.buttons) return;
     toNdc(e);
@@ -1089,19 +1261,33 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     const i = stationAt(e);
     const r = i >= 0 ? -1 : radAt(e);
     const c = i >= 0 || r >= 0 ? -1 : cityAt(e);
-    if (i !== stationLayer.hovered || r !== radLayer.hovered || c !== cityLayer.hovered) {
+    if (i !== stationLayer.hovered || r !== radLayer.hovered) {
       stationLayer.hovered = i;
       radLayer.hovered = r;
-      cityLayer.hovered = c;
       stationsDirty = true;
-      canvas.style.cursor = i >= 0 || r >= 0 || c >= 0 ? 'pointer' : '';
     }
+    if (c !== cityLayer.hovered) {
+      // A city name lights up on the graphics card: nothing to place again.
+      cityLayer.hovered = c;
+      requestRender();
+    }
+    const p = i >= 0 || r >= 0 || c >= 0 ? null : pointAt();
+    const fire = p ? fireNear(p.lat, p.lon) : null;
+    if (!!fire !== fireHovered) {
+      fireHovered = !!fire;
+      cb.onFireHover(fireHovered);
+    }
+    canvas.style.cursor = i >= 0 || r >= 0 || c >= 0 || fire ? 'pointer' : '';
     cb.onStationHover(i, i >= 0 ? e.clientX - rect.left : 0, i >= 0 ? e.clientY - rect.top : 0);
     cb.onRadHover(r, r >= 0 ? e.clientX - rect.left : 0, r >= 0 ? e.clientY - rect.top : 0);
   };
   const onLeave = () => {
     pointerInside = false;
     cb.onHover(null);
+    if (fireHovered) {
+      fireHovered = false;
+      cb.onFireHover(false);
+    }
     if (stationLayer.hovered >= 0 || radLayer.hovered >= 0) {
       stationLayer.hovered = -1;
       radLayer.hovered = -1;
@@ -1135,6 +1321,14 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       }
       toNdc(e);
       const p = pointAt();
+      // A fire under the pointer: its card (why it burns) instead of a place for the analysis.
+      const fire = p ? fireNear(p.lat, p.lon) : null;
+      if (fire) {
+        downAt = null;
+        const rect = canvas.getBoundingClientRect();
+        cb.onFire(fire, e.clientX - rect.left, e.clientY - rect.top);
+        return;
+      }
       if (p) {
         cb.onPick(p);
         cb.onHover(p);
@@ -1329,16 +1523,16 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
   radLayer.avoid = stationLayer;
   radLayer.canvas.hidden = true;
   host.insertBefore(radLayer.canvas, labelRenderer.domElement);
-  // City names: under the station bubbles, above the map.
-  const cityLayer = new CityLayer('globe__cities');
-  cityLayer.canvas.hidden = true;
+  // City names: drawn by the graphics card above the map and its lines, under the station bubbles.
+  const cityLayer = new CityLayer(6);
   cityLayer.lang = opts.lang;
-  host.insertBefore(cityLayer.canvas, stationLayer.canvas);
+  scene.add(cityLayer.object);
   let stationsDirty = false;
   /** When the camera last moved, and whether the markers were placed afresh since it stopped. */
   let movedAt = 0;
   let markersSettled = true;
 
+  const bufferSize = new THREE.Vector2();
   const lastCamera = new THREE.Matrix4();
   /** True once per frame in which the camera moved. */
   const cameraMoved = () => {
@@ -1381,11 +1575,11 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     const h = Math.max(1, host.clientHeight);
     renderer.setSize(w, h, false);
     labelRenderer.setSize(w, h);
-    flow.resize(w, h, renderer.getPixelRatio());
-    stationLayer.resize(w, h, renderer.getPixelRatio());
-    radLayer.resize(w, h, renderer.getPixelRatio());
-    cityLayer.resize(w, h, renderer.getPixelRatio());
-    smoke?.resize(w, h, renderer.getPixelRatio());
+    flow.resize(w, h, fullRatio);
+    stationLayer.resize(w, h, fullRatio);
+    radLayer.resize(w, h, fullRatio);
+    cityLayer.resize(w, h, fullRatio);
+    smoke?.resize(w, h, fullRatio);
     stationsDirty = true;
     for (const m of lineMaterials) m.resolution.set(w, h);
     split.value = splitFraction * renderer.domElement.width;
@@ -1402,6 +1596,81 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
   const observer = new ResizeObserver(resize);
   observer.observe(host);
   resize();
+
+  /** The drawing buffer at another pixel ratio (the page layout does not change). */
+  const applyRatio = (next: number) => {
+    if (Math.abs(next - ratio) < 0.01) return;
+    ratio = next;
+    renderer.setPixelRatio(next);
+    renderer.setSize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), false);
+    split.value = splitFraction * renderer.domElement.width;
+    needsRender = true;
+  };
+  // Frame pacing while the view moves: frames slower than SLOW_MS lower the ratio a step, a long run
+  // of fast ones raises it again; the ratio found is kept for the next turn of the globe.
+  let lastFrameAt = 0;
+  let wasMoving = false;
+  let slowFrames = 0;
+  let fastFrames = 0;
+  const pace = (now: number, moved: boolean) => {
+    const dt = now - lastFrameAt;
+    lastFrameAt = now;
+    if (moved) {
+      if (!wasMoving) {
+        wasMoving = true;
+        slowFrames = fastFrames = 0;
+        applyRatio(movingRatio);
+        return;
+      }
+      if (dt > 250) return; // the tab was hidden, or a one-off stall (a texture upload)
+      slowFrames = dt > SLOW_MS ? slowFrames + 1 : Math.max(0, slowFrames - 1);
+      fastFrames = dt < FAST_MS ? fastFrames + 1 : 0;
+      if (slowFrames >= 5 && movingRatio > MIN_RATIO) {
+        movingRatio = Math.max(MIN_RATIO, movingRatio - 0.25);
+        applyRatio(movingRatio);
+        slowFrames = 0;
+      } else if (fastFrames >= 90 && movingRatio < fullRatio) {
+        movingRatio = Math.min(fullRatio, movingRatio + 0.25);
+        applyRatio(movingRatio);
+        fastFrames = 0;
+      }
+    } else if (wasMoving && now - movedAt > 200) {
+      wasMoving = false;
+      applyRatio(fullRatio);
+    }
+  };
+
+  // Names and marks (CSS2D): placed by hand instead of CSS2DRenderer.render, which wrote the place,
+  // the visibility and a stacking order of every one of several hundred names on every frame. Only
+  // what changed is written; marks added later stack above (badges over names).
+  const labelHost = labelRenderer.domElement;
+  const labelAt = new THREE.Vector3();
+  const viewProjection = new THREE.Matrix4();
+  const shownTransform = new WeakMap<CSS2DObject, string>();
+  const renderLabels = () => {
+    viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const halfW = host.clientWidth / 2;
+    const halfH = host.clientHeight / 2;
+    for (const child of scene.children) {
+      if (!(child instanceof CSS2DObject)) continue;
+      const obj = child;
+      const el = obj.element;
+      let on = obj.visible;
+      if (on) {
+        labelAt.setFromMatrixPosition(obj.matrixWorld).applyMatrix4(viewProjection);
+        on = labelAt.z >= -1 && labelAt.z <= 1;
+      }
+      const display = on ? '' : 'none';
+      if (el.style.display !== display) el.style.display = display;
+      if (!on) continue;
+      if (el.parentNode !== labelHost) labelHost.appendChild(el);
+      const t = `translate(${-100 * obj.center.x}%,${-100 * obj.center.y}%) translate(${(labelAt.x * halfW + halfW).toFixed(1)}px,${(-labelAt.y * halfH + halfH).toFixed(1)}px)`;
+      if (shownTransform.get(obj) !== t) {
+        el.style.transform = t;
+        shownTransform.set(obj, t);
+      }
+    }
+  };
 
   // Render only when something changed: camera, tiles, layers, labels.
   renderer.setAnimationLoop((now) => {
@@ -1421,6 +1690,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       needsRender = true;
     }
     const moved = cameraMoved();
+    pace(now, moved);
     if (moved) flow.clear();
     if (flow.active) flowFrame();
     if (smoke?.active) smokeFrame(now);
@@ -1436,9 +1706,13 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       stationsDirty = false;
       if (settle) markersSettled = true;
       flowDir.copy(camera.position).normalize();
-      if (cityLayer.active) {
+      // City names are placed when the view rests; while it moves they ride on the globe by themselves.
+      if (cityLayer.active && !keep) {
         flowPpd = pixelsPerDegreeHere();
-        cityLayer.draw(flowView, keep);
+        cityLayer.place(flowView);
+        // For the browser tests (the names are drawn by the graphics card, not in the page).
+        host.dataset.cityMarks = String(cityLayer.count);
+        needsRender = true;
       }
       if (stationLayer.active) stationLayer.draw(flowView, keep);
       if (radLayer.active) radLayer.draw(flowView, keep);
@@ -1450,14 +1724,16 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     camera.updateMatrixWorld();
     sunView.copy(sunWorld).transformDirection(camera.matrixWorldInverse);
     const distance = camera.position.length();
-    firePoints.update(distance, renderer.getPixelRatio());
+    renderer.getDrawingBufferSize(bufferSize);
+    firePoints.update(distance, renderer.getPixelRatio(), bufferSize);
+    cityLayer.update(bufferSize, renderer.getPixelRatio(), distance);
     updateLabels();
     try {
       renderer.render(scene, camera);
     } catch (e) {
       fail(e instanceof Error ? e.message : String(e));
     }
-    labelRenderer.render(scene, camera);
+    renderLabels();
   });
 
   const placeCamera = (lat: number, lon: number, distance: number) => {
@@ -1489,6 +1765,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
 
   function applyImagery(mesh: THREE.Mesh, uniforms: typeof imageryUniforms, layer: TiledLayer, next: GlobeImagery | null, mapOrder = 1, pointOrder = 2.7) {
     mesh.visible = !!next;
+    if (mesh === imageryMesh) imageryPoints = !!next?.points;
     const landOnly = !!next?.landOnly;
     landWanted.set(uniforms, landOnly);
     if (landOnly) ensureLand();
@@ -1581,7 +1858,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       if (!layer) smokeField?.update(null, 0, 0, 1);
       if (layer) {
         host.insertBefore(layer.canvas, labelRenderer.domElement);
-        layer.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), renderer.getPixelRatio());
+        layer.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), fullRatio);
       }
       requestRender();
     },
@@ -1658,6 +1935,19 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       const d = camera.position.length();
       api.flyTo(p.lat, p.lon, 1 + (d - 1) * factor);
     },
+    startSelect() {
+      selecting = true;
+      controls.enabled = false;
+      host.classList.add('globe--selecting');
+    },
+    cancelSelect() {
+      if (selecting) endSelect();
+    },
+    setArea(box) {
+      // The chosen area as an outline (with the other outlines: countries A and B, Ukraine).
+      areaOutline = box ? [{ id: 'AREA', rings: [[box.w, box.s, box.e, box.s, box.e, box.n, box.w, box.n]] }] : [];
+      api.setOutlines(baseOutlines);
+    },
     home() {
       const vHalf = THREE.MathUtils.degToRad(camera.fov / 2);
       const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
@@ -1677,7 +1967,10 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
         text.textContent = m.label;
         el.append(pin, text);
         const obj = new CSS2DObject(el);
-        obj.position.copy(fromLatLon(m.lat, m.lon, 1.004));
+        // The pin's middle on the place, its name to the right (centring the whole mark put the
+        // pin half a name's width to the left of where the user clicked).
+        obj.center.set(0, 0.5);
+        obj.position.copy(fromLatLon(m.lat, m.lon, MARK_RADIUS));
         scene.add(obj);
         return { obj, normal: fromLatLon(m.lat, m.lon, 1) };
       });
@@ -1719,7 +2012,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
         });
         el.addEventListener('pointerleave', () => cb.onHintHover(null, 0, 0));
         const obj = new CSS2DObject(el);
-        obj.position.copy(fromLatLon(h.lat, h.lon, 1.004));
+        obj.position.copy(fromLatLon(h.lat, h.lon, MARK_RADIUS));
         scene.add(obj);
         const mark: HintMark = { obj, normal: fromLatLon(h.lat, h.lon, 1), always: !!h.always, group: h.group, rank: h.rank ?? 0, color: h.color, count: 1, shown: '', countEl };
         return mark;
@@ -1742,6 +2035,9 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       cityLayer.lang = next;
       stationsDirty = true;
       requestRender();
+    },
+    setFirePick(on) {
+      firePick = on;
     },
     setCities(list) {
       cityLayer.set(list);
@@ -1766,7 +2062,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
           const obj = new CSS2DObject(el);
           // Capitals hang their name to the right of a dot on the city.
           if (layer === 'capital') obj.center.set(0, 0.5);
-          obj.position.copy(fromLatLon(place.lat, place.lon, 1.004));
+          obj.position.copy(fromLatLon(place.lat, place.lon, MARK_RADIUS));
           obj.visible = false;
           scene.add(obj);
           const big = layer === 'sea' && place.rank <= 1;
@@ -1858,7 +2154,9 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       requestRender();
       scheduleView();
     },
-    setOutlines(outlines) {
+    setOutlines(given) {
+      baseOutlines = given;
+      const outlines = [...given, ...areaOutline];
       for (const o of outlineObjects) {
         scene.remove(o);
         o.geometry.dispose();
@@ -1902,6 +2200,11 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       canvas.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointerdown', onSelectDown, true);
+      canvas.removeEventListener('pointermove', onSelectMove, true);
+      canvas.removeEventListener('pointerup', onSelectUp, true);
+      window.removeEventListener('keydown', onSelectKey);
+      frame.remove();
       for (const m of lineMaterials) m.dispose();
       land.value.dispose();
       base.dispose();
@@ -1918,7 +2221,7 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       smokeField?.dispose();
       stationLayer.canvas.remove();
       radLayer.canvas.remove();
-      cityLayer.canvas.remove();
+      cityLayer.dispose();
       fieldUniforms.uField.value.dispose();
       earthUniforms.uFallback.value.dispose();
       flow.canvas.remove();
@@ -1970,6 +2273,9 @@ export function Globe(props: Props) {
         onRadHover: (i, x, y) => latest.current.onRadHover?.(i, x, y),
         onRadPick: (i) => latest.current.onRadPick?.(i),
         onCity: (id) => latest.current.onCity?.(id),
+        onFire: (f, x, y) => latest.current.onFire?.(f, x, y),
+        onFireHover: (on) => latest.current.onFireHover?.(on),
+        onSelect: (b) => latest.current.onSelect?.(b),
         onFailure: (reason) => setFailed(reason),
       },
     );
@@ -1993,6 +2299,10 @@ export function Globe(props: Props) {
   useEffect(() => api.current?.setHints(props.hints ?? []), [props.hints]);
   const cities = props.cities ?? null;
   useEffect(() => api.current?.setCities(cities), [cities]);
+  const firePick = props.firePick ?? true;
+  useEffect(() => api.current?.setFirePick(firePick), [firePick]);
+  const area = props.area ?? null;
+  useEffect(() => api.current?.setArea(area), [area]);
   const geo = props.geo ?? null;
   const labelLayers = props.labelLayers;
   useEffect(() => api.current?.setGeo(geo, labelLayers ?? { capitals: true, seas: true, rivers: true }), [geo, labelLayers]);

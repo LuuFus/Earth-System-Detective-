@@ -59,6 +59,7 @@ for ourselves: fires, Ukraine, weather, air quality, events and a new design.
 - [3D Earth and layers](#3d-earth-and-layers)
 - [The real Sun, night and blackout](#the-real-sun-night-and-blackout)
 - [Fires](#fires)
+- [Area report](#area-report)
 - [Map of Ukraine](#map-of-ukraine)
 - [My city](#my-city)
 - [The war’s toll on the environment](#the-wars-toll-on-the-environment)
@@ -141,9 +142,20 @@ power grid) under a before/after slider.
   fire was seen. Updated every hour; NASA publishes detections about 1–3 hours after the overpass.
 - **Two fire layers and how they differ**: the Fires layer is the archive of one chosen day of the
   chosen year (it steps day by day and works with the comparison shutter); Fires of the last 48 hours
-  is what the satellites see now. So the live points are always newer; while years are compared they
-  are hidden. The archive reads NASA GIBS vector tiles of three satellites at once: Suomi NPP stopped
-  sending fires in 2026, so newer days come from NOAA-20 and NOAA-21.
+  is what the satellites see now. So the live points are always newer; while years are compared, or
+  while the archive shows a day long past, they are hidden. Changing the year keeps the archive's date
+  (29 November 2026 → 29 November 2022). The archive reads NASA GIBS vector tiles of five satellites at
+  once: VIIRS (Suomi NPP, NOAA-20, NOAA-21) and MODIS (Terra, Aqua); Suomi NPP has sent no fires since
+  2 November 2026. One day is only 4–8 passes, so in winter, under clouds and at the front (short fires
+  from shelling) there can be few points: that is the real data, not a fault.
+- **Why it burns**: click any fire point — live, in a story or in the archive — and its card explains
+  the cause with how sure it is ("Confident", "Likely", "Possible" or "Too little data"). The answer is
+  built from data only: the land under the fire (MODIS land cover), how many fires are nearby, how
+  strong and whether they burn at night, whether the same spot was hot on earlier days (that is how gas
+  flares and plants show), volcanoes, refineries and strikes on them, the front line (DeepState) and the
+  border with Russia, recorded strikes, towns, the weather and the well-known yearly burning seasons
+  (stubble in India in autumn, Africa's savannas, the Amazon and others). It also says what cannot be
+  seen from space (who lit it). The fire card on the 2D map has the same.
 - **Ukraine over 7 days**: the number of fires and a chart by day.
 - **Big fires day by day**: Los Angeles (January 2025), Quebec (2023), the front (2022), Evia and
   Turkey (2021), the Chornobyl zone and Luhansk region (2020), spring field burning in Ukraine (April
@@ -166,6 +178,36 @@ power grid) under a before/after slider.
   and on the 2D map (a MapLibre custom layer).
 
 ![The Chornobyl zone fire, April 2020](docs/screenshots/fire-story.jpg)
+
+## Area report
+
+On the 3D globe press **S** or the dashed-frame button (above the zoom buttons) and drag a rectangle
+around any piece of the world: a field between villages, a forest between rivers, a stretch of steppe
+or a town (up to 150 km). The site opens a page of its own with a full report, which can be shared
+as a link:
+
+- **the area from space**: a cloud-free Sentinel-2 mosaic (10 m) and, close up, a detailed Esri
+  picture (to ~0.5 m: houses, trees, tracks across a field); a "Water 1984–2021" button shows where
+  water was seen;
+- **the area in numbers**: heights, rain, temperature, humus in the soil, the soil type, days with
+  fire a year, the nearest settlement, the share that was under water, greenness, sun — each with its
+  source;
+- **answers in plain words**: can I build a house and live here, is it good for a farm or a garden,
+  what grows here, are solar panels worth it. Each answer lists the facts for and against;
+- **sections**: what covers the land (MODIS), soil fertility (humus, acidity, texture, nitrogen —
+  ISRIC SoilGrids), relief and slopes (Copernicus DEM), water and floods (the JRC water history
+  1984–2021, how much of the area lies low over the river, following the fall of its bed, large
+  reservoirs and dams nearby, land below sea level), the climate by month (NASA POWER, corrected for
+  height in the mountains), fires (the VIIRS archive one day a week over two years), villages, roads
+  and power lines (OpenStreetMap), and in Ukraine whether the area was occupied (possible mines), how
+  far the front and Russia are;
+- **ask about the area (AI)**: any question to Google Gemini with your own key (kept in your browser
+  only); the model answers from the report's data only.
+
+What the report does not know it says ("too little data", "the OpenStreetMap servers are not
+answering"). It is a guide, not a survey: the dam-break risk is a rough comparison of heights, not a
+hydrological model. The soils are built by `backend/geo/build_soil.py` (SoilGrids 5 km maps,
+reprojected from the Goode projection).
 
 ## Map of Ukraine
 

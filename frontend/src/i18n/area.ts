@@ -1,0 +1,663 @@
+// Words for the area report (pages/Area.tsx): its parts, the answers and every fact behind them.
+
+import type { CropId, Level, Risk, Why } from '../data/areaVerdict';
+import type { LandClass } from '../data/fireCause';
+import { useI18n } from './I18n';
+
+type N = (n: number, digits?: number) => string;
+
+const ukWhy = (w: Why, nf: N): string => {
+  const v = w.v ?? {};
+  const n = (k: string, d = 0) => nf(Number(v[k]), d);
+  switch (w.k) {
+    case 'wrb':
+      return `Тип ґрунту за ISRIC — ${wrbName(String(v.name), 'uk')}: ${wrbNote(String(v.name), 'uk')}`;
+    case 'humusHigh':
+      return `Багато гумусу: ${n('soc')} г органічного вуглецю на кг у верхніх 30 см — темний, поживний ґрунт.`;
+    case 'humusMid':
+      return `Гумусу помірно: ${n('soc')} г вуглецю на кг. Урожаї будуть, але добрива знадобляться.`;
+    case 'humusLow':
+      return `Гумусу мало: ${n('soc')} г вуглецю на кг — бідний ґрунт, потрібні органічні добрива.`;
+    case 'peat':
+      return `Дуже багато органіки (${n('soc')} г/кг): це торф — він мокрий і кислий, для більшості культур його треба осушувати.`;
+    case 'phGood':
+      return `Кислотність pH ${n('ph', 1)} — якраз така, яку люблять більшість культур (6–7,5).`;
+    case 'phSlightAcid':
+      return `pH ${n('ph', 1)}: ґрунт трохи кислий; для пшениці й буряка варто вапнувати, картоплі й житу добре й так.`;
+    case 'phSlightAlkaline':
+      return `pH ${n('ph', 1)}: ґрунт трохи лужний — більшості культур це не заважає.`;
+    case 'phAcid':
+      return `pH ${n('ph', 1)}: кислий ґрунт — без вапнування більшість культур родитиме погано.`;
+    case 'phAlkaline':
+      return `pH ${n('ph', 1)}: сильно лужний ґрунт, можливе засолення — росте мало що.`;
+    case 'cecHigh':
+      return `Ґрунт добре тримає поживні речовини (ємність обміну ${n('cec')} смоль/кг): добрива не вимиваються.`;
+    case 'cecMid':
+      return `Поживні речовини тримає посередньо (${n('cec')} смоль/кг).`;
+    case 'cecLow':
+      return `Погано тримає поживні речовини (${n('cec')} смоль/кг): добрива швидко вимиваються дощем.`;
+    case 'tex_loam':
+      return `Суглинок (глини ${n('clay')}%, піску ${n('sand')}%) — найкращий склад: і воду тримає, і дихає.`;
+    case 'tex_clayLoam':
+      return `Глинистий суглинок (глини ${n('clay')}%): родючий, але важкий в обробітку й навесні довго мокрий.`;
+    case 'tex_sandyLoam':
+      return `Супісок (піску ${n('sand')}%): легкий, швидко прогрівається, але швидше пересихає.`;
+    case 'tex_sand':
+      return `Пісок (${n('sand')}%): вода й добрива в ньому не затримуються.`;
+    case 'tex_clay':
+      return `Важка глина (${n('clay')}%): після дощів стоїть вода, у посуху тріскається.`;
+    case 'nHigh':
+      return `Азоту достатньо (${n('n', 1)} г/кг).`;
+    case 'mostlyWater':
+      return `${n('pct')}% ділянки — постійна вода (річка, озеро, водосховище); решта оцінена за висотою над нею.`;
+    case 'belowSea':
+      return `Частина ділянки лежить нижче рівня моря (до ${n('min')} м): її тримають сухою дамби й насоси — якщо вони не впораються, вона затопиться.`;
+    case 'floodsOften':
+      return `${n('pct')}% ділянки з 1984 до 2021 року бувало під водою частину часу — це заплава, яку регулярно затоплює.`;
+    case 'floodsSometimes':
+      return `${n('pct')}% ділянки інколи бувало під водою (1984–2021): у великі повені вода сюди доходить.`;
+    case 'neverWater':
+      return 'За 1984–2021 роки супутники жодного разу не бачили тут води.';
+    case 'someWater':
+      return `${n('pct', 1)}% ділянки — постійна вода (річка, ставок, озеро).`;
+    case 'floodsRare':
+      return `Лише ${n('pct', 1)}% ділянки зрідка бувало під водою (1984–2021) — вузькі смуги вздовж води.`;
+    case 'riverThrough':
+      return `${v.name !== '—' ? `Річка ${v.name}` : 'Річка'} тече через ділянку.`;
+    case 'riverAt':
+      return `Найближча річка${v.name !== '—' ? ` (${v.name})` : ''} — за ${n('km', 1)} км від ділянки.`;
+    case 'lowBand':
+      return `${n('pct')}% ділянки лежить менш ніж на 3 м вище за річку${v.name !== '—' ? ` ${v.name}` : ''} — ці місця затоплює у великі повені.`;
+    case 'lowPart':
+      return `${n('pct')}% ділянки (біля річки${v.name !== '—' ? ` ${v.name}` : ''}) лежить менш ніж на 3 м вище за воду — ці частини може затоплювати; вища частина в безпеці.`;
+    case 'midBand':
+      return `Ще ${n('pct')}% — на 3–8 м вище за річку: туди вода доходить лише в рідкісні дуже великі повені.`;
+    case 'highAbove':
+      return `Навіть найнижча частина ділянки щонайменше на ${n('m')} м вище за річку${v.name !== '—' ? ` ${v.name}` : ''}: річкові повені сюди не доходять.`;
+    case 'damAbove':
+      return `За ${n('km')} км ${v.name !== '—' ? `водосховище чи гребля «${v.name}»` : 'велике водосховище чи гребля'}: вода там стоїть на ${n('dh')} м вище за річку біля ділянки, а частина ділянки лежить низько. Якщо греблю прорве і вона вище за течією, вода може дійти сюди (груба оцінка за висотами, не модель повені).`;
+    case 'damNear':
+      return `За ${n('km')} км ${v.name !== '—' ? `«${v.name}»` : 'є велике водосховище чи гребля'}, але ділянка лежить високо — прорив, найімовірніше, її не затопить.`;
+    case 'fireStatic':
+      return `Тепло видно майже щотижня на тому самому місці (${n('days')} з ${n('sampled')} перевірених днів) — це факел чи завод, а не пожежі.`;
+    case 'noFires':
+      return `За два роки (${n('sampled')} перевірених днів, раз на тиждень) супутник не бачив тут жодної пожежі.`;
+    case 'fireDays':
+      return `Пожежі були в ${n('days')} з ${n('sampled')} перевірених днів — приблизно ${n('perYear')} днів з вогнем на рік.`;
+    case 'fuel':
+      return `${n('pct')}% ділянки — ліс, степ чи чагарник: тут є чому горіти.`;
+    case 'dryHot':
+      return `Сухо (${n('rain')} мм дощу на рік) і спекотно (до ${n('hot')} °C) — вогонь легко поширюється.`;
+    case 'slope_flat':
+      return `Рівна місцевість: типовий схил ${n('median', 1)}%, висоти ${n('min')}–${n('maxH')} м.`;
+    case 'slope_gentle':
+      return `Пологі схили (типово ${n('median', 1)}%), висоти ${n('min')}–${n('maxH')} м.`;
+    case 'slope_moderate':
+      return `Помітні схили (типово ${n('median', 1)}%, до ${n('max')}%), висоти ${n('min')}–${n('maxH')} м: будувати й орати складніше.`;
+    case 'slope_steep':
+      return `Круті схили (типово ${n('median', 1)}%, до ${n('max')}%), висоти ${n('min')}–${n('maxH')} м: можливі зсуви, техніка не пройде.`;
+    case 'occupiedNow':
+      return 'Окупована територія (DeepState).';
+    case 'frontNear':
+      return `До лінії фронту ${n('km')} км — тут небезпечно.`;
+    case 'mines':
+      return 'Ділянка була під окупацією — тут можуть бути міни й нерозірвані снаряди. Будувати лише після перевірки саперами (ДСНС).';
+    case 'minesField':
+      return 'Земля була під окупацією: перед обробітком її мають перевірити сапери — на полях можуть бути міни.';
+    case 'borderNear':
+      return `До кордону з Росією ${n('km')} км — прикордоння обстрілюють.`;
+    case 'protected':
+      return `Охоронна територія «${v.name}»: будувати тут заборонено або дуже обмежено.`;
+    case 'protectedPart':
+      return `Межі охоронної території «${v.name}» зачіпають ділянку: перевірте в кадастрі, чи ваша земля не в них — там будувати заборонено.`;
+    case 'protectedFarm':
+      return 'Частина ділянки — охоронна територія: господарювати там обмежено.';
+    case 'floodHigh':
+      return 'Високий ризик затоплення (див. «Вода»).';
+    case 'floodHighPart':
+      return 'Частину ділянки часто затоплює (див. «Вода»): будувати лише на вищих місцях, не в заплаві.';
+    case 'floodMedium':
+      return 'Можливе затоплення у великі повені (див. «Вода»).';
+    case 'floodLow':
+      return 'Затоплення малоймовірне.';
+    case 'steep':
+      return 'Круті схили: фундамент дорожчий, можливі зсуви.';
+    case 'flatGround':
+      return 'Рівна земля — будувати просто.';
+    case 'wildfire':
+      return `Часті пожежі в лісі чи степу поруч (~${n('perYear')} днів на рік).`;
+    case 'villageNear':
+      return `Поруч населений пункт ${v.name} (${n('km', 1)} км): магазини, школа, світло.`;
+    case 'villageAt':
+      return `Найближчий населений пункт — ${v.name}, ${n('km')} км.`;
+    case 'remote':
+      return `Далеко від людей: найближчий населений пункт ${v.name} за ${n('km')} км — світло, воду й дорогу доведеться тягнути самому.`;
+    case 'noRoad':
+      return 'Немає великої дороги ближче 5 км.';
+    case 'road':
+      return Number(v.km) === 0 ? 'Через ділянку проходить дорога.' : `Дорога за ${n('km', 1)} км.`;
+    case 'power':
+      return Number(v.km) === 0 ? 'Через ділянку проходить лінія електропередачі.' : `Лінія електропередачі за ${n('km', 1)} км.`;
+    case 'permafrost':
+      return `Середня температура року ${n('t')} °C — мерзлота, будинок потребує особливого фундаменту.`;
+    case 'harshWinter':
+      return `Щозими ночі до ${n('t')} °C: потрібні товсті стіни й постійне опалення.`;
+    case 'extremeHeat':
+      return `Щоліта спека до ${n('t')} °C: без кондиціонера жити важко.`;
+    case 'noWater':
+      return `Майже немає дощу (${n('rain')} мм на рік): воду доведеться завозити чи бурити глибоку свердловину.`;
+    case 'onWater':
+      return 'Більша частина ділянки — вода.';
+    case 'protectedUnknown':
+      return 'Не вдалося перевірити заказники й нацпарки (сервери OpenStreetMap зараз не відповідають) — уточніть у кадастрі.';
+    case 'riversUnknown':
+      return 'Річки й висоту над ними не перевірено (сервери OpenStreetMap зараз не відповідають) — оцінка лише за історією води.';
+    case 'soilGood':
+      return 'Родючий ґрунт (див. «Земля»).';
+    case 'soilFair':
+      return 'Ґрунт посередній — потрібні добрива.';
+    case 'soilPoor':
+      return 'Бідний ґрунт — урожаї будуть малі без великих вкладень.';
+    case 'rainDesert':
+      return `Пустеля: ${n('rain')} мм дощу на рік — без зрошення нічого не виросте.`;
+    case 'rainDry':
+      return `Посушливо: ${n('rain')} мм на рік — потрібне зрошення або посухостійкі культури.`;
+    case 'rainOk':
+      return `Опадів достатньо: ${n('rain')} мм на рік.`;
+    case 'shortSeason':
+      return `Лише ${n('months')} теплі місяці на рік — більшість культур не встигне визріти.`;
+    case 'coolSeason':
+      return `Короткий теплий сезон (${n('months')} міс.) — підійдуть лише холодостійкі культури.`;
+    case 'season':
+      return `${n('months')} місяців на рік достатньо тепло для рослин.`;
+    case 'steepFarm':
+      return 'Схили круті для техніки — краще сади, виноградники чи пасовища.';
+    case 'floodFarm':
+      return 'Заплава: поля можуть затоплювати навесні.';
+    case 'floodFarmPart':
+      return 'Частину ділянки біля річки може затоплювати — там краще луки й сіно.';
+    case 'alreadyFields':
+      return `${n('pct')}% ділянки вже займають поля — тут уже успішно вирощують.`;
+    case 'sun':
+      return `Сонця ${n('sun', 1)} кВт·год на м² на день: 1 кВт панелей дасть близько ${n('kwh')} кВт·год на рік.`;
+    default:
+      return w.k;
+  }
+};
+
+const enWhy = (w: Why, nf: N): string => {
+  const v = w.v ?? {};
+  const n = (k: string, d = 0) => nf(Number(v[k]), d);
+  switch (w.k) {
+    case 'wrb':
+      return `Soil type by ISRIC: ${wrbName(String(v.name), 'en')}: ${wrbNote(String(v.name), 'en')}`;
+    case 'humusHigh':
+      return `Rich in humus: ${n('soc')} g of organic carbon per kg in the top 30 cm — a dark, nourishing soil.`;
+    case 'humusMid':
+      return `Some humus: ${n('soc')} g of carbon per kg. Crops will grow, but fertiliser will be needed.`;
+    case 'humusLow':
+      return `Little humus: ${n('soc')} g of carbon per kg — a poor soil that needs manure or compost.`;
+    case 'peat':
+      return `Very much organic matter (${n('soc')} g/kg): this is peat — wet and acid, most crops need it drained.`;
+    case 'phGood':
+      return `pH ${n('ph', 1)} — what most crops like (6–7.5).`;
+    case 'phSlightAcid':
+      return `pH ${n('ph', 1)}: slightly acid; wheat and beet want lime, potatoes and rye are fine.`;
+    case 'phSlightAlkaline':
+      return `pH ${n('ph', 1)}: slightly alkaline — most crops do not mind.`;
+    case 'phAcid':
+      return `pH ${n('ph', 1)}: an acid soil — most crops do poorly without lime.`;
+    case 'phAlkaline':
+      return `pH ${n('ph', 1)}: strongly alkaline, maybe salty — little grows.`;
+    case 'cecHigh':
+      return `The soil holds nutrients well (exchange capacity ${n('cec')} cmol/kg): fertiliser is not washed out.`;
+    case 'cecMid':
+      return `It holds nutrients moderately (${n('cec')} cmol/kg).`;
+    case 'cecLow':
+      return `It holds nutrients poorly (${n('cec')} cmol/kg): rain washes fertiliser out fast.`;
+    case 'tex_loam':
+      return `Loam (clay ${n('clay')}%, sand ${n('sand')}%) — the best mix: holds water and breathes.`;
+    case 'tex_clayLoam':
+      return `Clay loam (clay ${n('clay')}%): fertile, but heavy to work and wet long into spring.`;
+    case 'tex_sandyLoam':
+      return `Sandy loam (sand ${n('sand')}%): light and warm, but dries out sooner.`;
+    case 'tex_sand':
+      return `Sand (${n('sand')}%): water and fertiliser do not stay.`;
+    case 'tex_clay':
+      return `Heavy clay (${n('clay')}%): water stands after rain, it cracks in drought.`;
+    case 'nHigh':
+      return `Enough nitrogen (${n('n', 1)} g/kg).`;
+    case 'mostlyWater':
+      return `${n('pct')}% of the area is open water (a river, a lake, a reservoir); the rest is judged by its height over it.`;
+    case 'belowSea':
+      return `Part of the area lies below sea level (down to ${n('min')} m): dikes and pumps keep it dry — if they failed, it would flood.`;
+    case 'floodsOften':
+      return `${n('pct')}% of the area was under water part of the time from 1984 to 2021 — a floodplain that floods regularly.`;
+    case 'floodsSometimes':
+      return `${n('pct')}% of the area was sometimes under water (1984–2021): big floods reach it.`;
+    case 'neverWater':
+      return 'In 1984–2021 satellites never saw water here.';
+    case 'someWater':
+      return `${n('pct', 1)}% of the area is open water (a river, a pond, a lake).`;
+    case 'floodsRare':
+      return `Only ${n('pct', 1)}% of the area was rarely under water (1984–2021) — narrow strips along the water.`;
+    case 'riverThrough':
+      return `${v.name !== '—' ? `The ${v.name} river` : 'A river'} flows through the area.`;
+    case 'riverAt':
+      return `The nearest river${v.name !== '—' ? ` (${v.name})` : ''} is ${n('km', 1)} km from the area.`;
+    case 'lowBand':
+      return `${n('pct')}% of the area lies less than 3 m above the river${v.name !== '—' ? ` ${v.name}` : ''} — big floods cover these places.`;
+    case 'lowPart':
+      return `${n('pct')}% of the area (by the river${v.name !== '—' ? ` ${v.name}` : ''}) lies less than 3 m above the water — those parts can flood; the higher part is safe.`;
+    case 'midBand':
+      return `Another ${n('pct')}% lies 3–8 m above the river: water reaches it only in rare very big floods.`;
+    case 'highAbove':
+      return `Even the lowest part of the area is at least ${n('m')} m above the river${v.name !== '—' ? ` ${v.name}` : ''}: river floods do not reach it.`;
+    case 'damAbove':
+      return `${n('km')} km away is ${v.name !== '—' ? `the "${v.name}" reservoir or dam` : 'a large reservoir or dam'}: its water stands ${n('dh')} m above the river by the area, and part of the area lies low. If the dam broke and it is upstream, the water could reach here (a rough estimate from heights, not a flood model).`;
+    case 'damNear':
+      return `${n('km')} km away is ${v.name !== '—' ? `"${v.name}"` : 'a large reservoir or dam'}, but the area lies high — a dam break would most likely not flood it.`;
+    case 'fireStatic':
+      return `Heat shows at the same spot almost every week (${n('days')} of ${n('sampled')} checked days) — a flare or a plant, not wildfires.`;
+    case 'noFires':
+      return `In two years (${n('sampled')} days checked, one a week) the satellite saw no fire here.`;
+    case 'fireDays':
+      return `Fire on ${n('days')} of ${n('sampled')} checked days — about ${n('perYear')} days with fire a year.`;
+    case 'fuel':
+      return `${n('pct')}% of the area is forest, steppe or shrubs: there is plenty to burn.`;
+    case 'dryHot':
+      return `Dry (${n('rain')} mm of rain a year) and hot (up to ${n('hot')} °C) — fire spreads easily.`;
+    case 'slope_flat':
+      return `Flat ground: a typical slope of ${n('median', 1)}%, heights ${n('min')}–${n('maxH')} m.`;
+    case 'slope_gentle':
+      return `Gentle slopes (typically ${n('median', 1)}%), heights ${n('min')}–${n('maxH')} m.`;
+    case 'slope_moderate':
+      return `Noticeable slopes (typically ${n('median', 1)}%, up to ${n('max')}%), heights ${n('min')}–${n('maxH')} m: harder to build on and plough.`;
+    case 'slope_steep':
+      return `Steep slopes (typically ${n('median', 1)}%, up to ${n('max')}%), heights ${n('min')}–${n('maxH')} m: landslides are possible, machines cannot work.`;
+    case 'occupiedNow':
+      return 'Occupied territory (DeepState).';
+    case 'frontNear':
+      return `The front line is ${n('km')} km away — it is dangerous here.`;
+    case 'mines':
+      return 'The area was occupied — there may be mines and unexploded shells. Build only after deminers (the State Emergency Service) have checked it.';
+    case 'minesField':
+      return 'The land was occupied: deminers must check it before it is worked — fields may be mined.';
+    case 'borderNear':
+      return `The border with Russia is ${n('km')} km away — the border area is shelled.`;
+    case 'protected':
+      return `Protected area "${v.name}": building is banned or strictly limited.`;
+    case 'protectedPart':
+      return `The bounds of the protected area "${v.name}" touch the area: check in the land register that your plot is outside it — building inside is banned.`;
+    case 'protectedFarm':
+      return 'Part of the area is protected: farming there is limited.';
+    case 'floodHigh':
+      return 'A high risk of flooding (see "Water").';
+    case 'floodHighPart':
+      return 'Part of the area floods often (see "Water"): build only on the higher ground, not in the floodplain.';
+    case 'floodMedium':
+      return 'Big floods may reach it (see "Water").';
+    case 'floodLow':
+      return 'Flooding is unlikely.';
+    case 'steep':
+      return 'Steep slopes: foundations cost more, landslides are possible.';
+    case 'flatGround':
+      return 'Flat land — easy to build on.';
+    case 'wildfire':
+      return `Frequent forest or steppe fires around (~${n('perYear')} days a year).`;
+    case 'villageNear':
+      return `${v.name} is near (${n('km', 1)} km): shops, a school, power.`;
+    case 'villageAt':
+      return `The nearest settlement is ${v.name}, ${n('km')} km away.`;
+    case 'remote':
+      return `Far from people: the nearest settlement, ${v.name}, is ${n('km')} km away — power, water and a road would have to be brought in.`;
+    case 'noRoad':
+      return 'No main road within 5 km.';
+    case 'road':
+      return Number(v.km) === 0 ? 'A road runs through the area.' : `A road ${n('km', 1)} km away.`;
+    case 'power':
+      return Number(v.km) === 0 ? 'A power line runs through the area.' : `A power line ${n('km', 1)} km away.`;
+    case 'permafrost':
+      return `A yearly mean of ${n('t')} °C — frozen ground; a house needs a special foundation.`;
+    case 'harshWinter':
+      return `Every winter nights down to ${n('t')} °C: thick walls and constant heating.`;
+    case 'extremeHeat':
+      return `Every summer heat up to ${n('t')} °C: hard to live without air conditioning.`;
+    case 'noWater':
+      return `Almost no rain (${n('rain')} mm a year): water must be brought in or drawn from a deep well.`;
+    case 'onWater':
+      return 'Most of the area is water.';
+    case 'protectedUnknown':
+      return 'Protected areas could not be checked (the OpenStreetMap servers are not answering) — check the land register.';
+    case 'riversUnknown':
+      return 'Rivers and the height over them were not checked (the OpenStreetMap servers are not answering) — judged by the water history only.';
+    case 'soilGood':
+      return 'Fertile soil (see "Land").';
+    case 'soilFair':
+      return 'An average soil — fertiliser is needed.';
+    case 'soilPoor':
+      return 'A poor soil — small harvests without large investment.';
+    case 'rainDesert':
+      return `Desert: ${n('rain')} mm of rain a year — nothing grows without irrigation.`;
+    case 'rainDry':
+      return `Dry: ${n('rain')} mm a year — irrigation or drought-hardy crops are needed.`;
+    case 'rainOk':
+      return `Enough rain: ${n('rain')} mm a year.`;
+    case 'shortSeason':
+      return `Only ${n('months')} warm months a year — most crops cannot ripen.`;
+    case 'coolSeason':
+      return `A short warm season (${n('months')} months) — only cold-hardy crops.`;
+    case 'season':
+      return `${n('months')} months a year are warm enough for plants.`;
+    case 'steepFarm':
+      return 'Slopes too steep for machines — better orchards, vineyards or pasture.';
+    case 'floodFarm':
+      return 'A floodplain: fields may flood in spring.';
+    case 'floodFarmPart':
+      return 'Part of the area by the river can flood — meadows and hay suit it better.';
+    case 'alreadyFields':
+      return `${n('pct')}% of the area is already fields — crops grow here.`;
+    case 'sun':
+      return `${n('sun', 1)} kWh of sun per m² a day: 1 kW of panels gives about ${n('kwh')} kWh a year.`;
+    default:
+      return w.k;
+  }
+};
+
+/** Reference soil groups: their names and what they mean for a farmer. */
+const WRB_WORDS: Record<string, { uk: string; en: string; noteUk: string; noteEn: string }> = {
+  Chernozems: { uk: 'чорнозем', en: 'chernozem', noteUk: 'один із найродючіших ґрунтів світу, товстий чорний шар гумусу.', noteEn: 'one of the most fertile soils on Earth, with a thick black layer of humus.' },
+  Phaeozems: { uk: 'феозем (лучно-чорноземний)', en: 'phaeozem', noteUk: 'темний родючий ґрунт, як чорнозем, але вологіший.', noteEn: 'a dark fertile soil like chernozem, but wetter.' },
+  Kastanozems: { uk: 'каштановий ґрунт', en: 'kastanozem', noteUk: 'родючий ґрунт сухих степів; часто бракує води.', noteEn: 'a fertile soil of dry steppes; water is often short.' },
+  Luvisols: { uk: 'лювісоль (сірий лісовий)', en: 'luvisol', noteUk: 'добрий для полів ґрунт із глинистим підґрунтям.', noteEn: 'a good field soil with a clayey subsoil.' },
+  Fluvisols: { uk: 'алювіальний (річковий) ґрунт', en: 'fluvisol', noteUk: 'родючі річкові наноси, але такі місця затоплюють повені.', noteEn: 'fertile river deposits, but such places flood.' },
+  Andosols: { uk: 'вулканічний ґрунт', en: 'andosol', noteUk: 'дуже родючий ґрунт на вулканічному попелі.', noteEn: 'a very fertile soil on volcanic ash.' },
+  Vertisols: { uk: 'вертисоль (злитий)', en: 'vertisol', noteUk: 'родюча, але дуже важка глина, що тріскається в посуху.', noteEn: 'a fertile but very heavy clay that cracks in drought.' },
+  Cambisols: { uk: 'камбісоль (буроземний)', en: 'cambisol', noteUk: 'молодий ґрунт середньої родючості.', noteEn: 'a young soil of average fertility.' },
+  Retisols: { uk: 'дерново-підзолистий', en: 'retisol', noteUk: 'кислуватий ґрунт лісів, середньої родючості.', noteEn: 'a slightly acid forest soil of average fertility.' },
+  Albeluvisols: { uk: 'дерново-підзолистий', en: 'albeluvisol', noteUk: 'кислуватий ґрунт лісів, середньої родючості.', noteEn: 'a slightly acid forest soil of average fertility.' },
+  Umbrisols: { uk: 'умбрісоль', en: 'umbrisol', noteUk: 'темний, але кислий ґрунт; потребує вапнування.', noteEn: 'a dark but acid soil; needs lime.' },
+  Nitisols: { uk: 'нітісоль', en: 'nitisol', noteUk: 'глибокий тропічний ґрунт, досить родючий.', noteEn: 'a deep tropical soil, fairly fertile.' },
+  Planosols: { uk: 'планосоль', en: 'planosol', noteUk: 'ґрунт, у якому навесні застоюється вода.', noteEn: 'a soil where water stands in spring.' },
+  Stagnosols: { uk: 'стагносоль (оглеєний)', en: 'stagnosol', noteUk: 'ґрунт, у якому застоюється вода.', noteEn: 'a soil where water stands.' },
+  Lixisols: { uk: 'ліксисоль', en: 'lixisol', noteUk: 'тропічний ґрунт середньої родючості.', noteEn: 'a tropical soil of average fertility.' },
+  Calcisols: { uk: 'кальцисоль', en: 'calcisol', noteUk: 'вапнистий ґрунт посушливих місць; родить із зрошенням.', noteEn: 'a limey soil of dry places; yields with irrigation.' },
+  Gleysols: { uk: 'глейовий (болотний)', en: 'gleysol', noteUk: 'перезволожений ґрунт, вода стоїть близько.', noteEn: 'a waterlogged soil, the water table is high.' },
+  Histosols: { uk: 'торф', en: 'peat (histosol)', noteUk: 'торфовий ґрунт боліт; без осушення не родить.', noteEn: 'a peat soil of bogs; does not yield without drainage.' },
+  Podzols: { uk: 'підзол', en: 'podzol', noteUk: 'кислий, бідний ґрунт хвойних лісів.', noteEn: 'an acid, poor soil of conifer forests.' },
+  Arenosols: { uk: 'піщаний ґрунт', en: 'arenosol', noteUk: 'пісок: не тримає ні воду, ні поживні речовини.', noteEn: 'sand: holds neither water nor nutrients.' },
+  Leptosols: { uk: 'кам’янистий тонкий ґрунт', en: 'leptosol', noteUk: 'тонкий шар ґрунту на камені.', noteEn: 'a thin soil over rock.' },
+  Regosols: { uk: 'реґосоль', en: 'regosol', noteUk: 'слаборозвинений ґрунт, бідний.', noteEn: 'a weakly developed, poor soil.' },
+  Solonetz: { uk: 'солонець', en: 'solonetz', noteUk: 'засолений ґрунт, щільний і бідний.', noteEn: 'a salty, dense and poor soil.' },
+  Solonchaks: { uk: 'солончак', en: 'solonchak', noteUk: 'дуже засолений ґрунт — росте мало що.', noteEn: 'a very salty soil — little grows.' },
+  Gypsisols: { uk: 'гіпсовий ґрунт пустель', en: 'gypsisol', noteUk: 'ґрунт пустель із гіпсом.', noteEn: 'a desert soil with gypsum.' },
+  Durisols: { uk: 'дурисоль', en: 'durisol', noteUk: 'ґрунт посушливих місць із твердим шаром.', noteEn: 'a dryland soil with a hard layer.' },
+  Ferralsols: { uk: 'фералітний (червоний тропічний)', en: 'ferralsol', noteUk: 'старий вилужений ґрунт тропіків, бідний на поживні речовини.', noteEn: 'an old leached tropical soil, poor in nutrients.' },
+  Acrisols: { uk: 'акрисоль', en: 'acrisol', noteUk: 'кислий вилужений ґрунт тропіків.', noteEn: 'an acid leached tropical soil.' },
+  Alisols: { uk: 'алісоль', en: 'alisol', noteUk: 'кислий ґрунт, бідний на поживні речовини.', noteEn: 'an acid soil, poor in nutrients.' },
+  Plinthosols: { uk: 'плінтосоль', en: 'plinthosol', noteUk: 'тропічний ґрунт, що твердне як цегла.', noteEn: 'a tropical soil that hardens like brick.' },
+  Cryosols: { uk: 'мерзлотний ґрунт', en: 'cryosol', noteUk: 'ґрунт на вічній мерзлоті.', noteEn: 'a soil on permafrost.' },
+  Technosols: { uk: 'техногенний ґрунт', en: 'technosol', noteUk: 'насипний ґрунт міст і промзон.', noteEn: 'made ground of towns and industry.' },
+};
+
+export const wrbName = (name: string, lang: 'uk' | 'en') => WRB_WORDS[name]?.[lang] ?? name;
+const wrbNote = (name: string, lang: 'uk' | 'en') => (lang === 'uk' ? WRB_WORDS[name]?.noteUk : WRB_WORDS[name]?.noteEn) ?? '';
+
+const uk = {
+  select: {
+    button: 'Виділити ділянку (S)',
+    hint: 'Протягніть мишею рамку навколо ділянки, яку хочете дослідити. Esc — скасувати.',
+    chosen: (size: string) => `Ділянка ${size}`,
+    open: 'Дослідити ділянку',
+    again: 'Інша ділянка',
+    missed: 'Рамка не зачепила Землю — спробуйте ще раз.',
+  },
+  kicker: 'Дослідження ділянки',
+  title: (place: string | null, km?: number) => (place ? (km !== undefined && km > 15 ? `Ділянка за ${Math.round(km)} км від: ${place}` : `Ділянка біля: ${place}`) : 'Виділена ділянка'),
+  lead: (size: string, country: string | null) => `${size}${country ? `, ${country}` : ''}. Усі висновки зроблено з відкритих даних супутників і карт; біля кожного числа — джерело. Це орієнтир, а не експертиза: перед купівлею землі чи будівництвом перевірте на місці.`,
+  size: (w: string, h: string, a: string) => `${w} × ${h} км (${a} км²)`,
+  tooBig: (km: string, max: number) => `Ділянка завелика (${km} км): виділіть не більше ${max} км, інакше числа усереднять цілий регіон.`,
+  noBox: 'Ділянку не вибрано. На 3D-глобусі натисніть «Виділити ділянку» або клавішу S і протягніть мишею рамку.',
+  toGlobe: 'Виділити на глобусі',
+  loading: 'Завантажую…',
+  failed: 'Джерело зараз не відповідає',
+  noData: 'Немає даних',
+  nav: { answers: 'Висновки', map: 'Знімок', land: 'Земля й ґрунт', water: 'Вода', climate: 'Клімат', fire: 'Пожежі', people: 'Люди й дороги', war: 'Безпека', ask: 'Спитати' },
+  tallyTitle: 'Ділянка в числах',
+  tallyNote: 'Числа з різних джерел і різної детальності (від 30 м до 50 км): біля кожного — звідки воно.',
+  stats: {
+    height: 'висота над морем (найнижча–найвища)',
+    rain: 'опадів на рік',
+    temp: 'середня температура року',
+    humus: 'органічного вуглецю в ґрунті (0–30 см)',
+    soilType: 'тип ґрунту',
+    fires: 'днів із пожежею на рік (оцінка)',
+    village: (name: string) => `до населеного пункту ${name}`,
+    water: 'ділянки бувало під водою (1984–2021)',
+    green: 'зелень улітку (NDVI, 0–1)',
+    density: 'людей на км² (2020)',
+    sun: 'сонця на м² за день',
+  },
+  units: { m: 'м', mm: 'мм', km: 'км', perKm: 'осіб/км²', gkg: 'г/кг', days: 'дн.', kwh: 'кВт·год' },
+  sources: {
+    relief: 'Copernicus DEM 90 м (Open-Meteo)',
+    climate: 'NASA POWER, 2001–2025',
+    soil: 'ISRIC SoilGrids 2.0, 5 км',
+    soilType: 'ISRIC SoilGrids (WRB)',
+    fires: 'NASA FIRMS VIIRS, 2 роки, раз на тиждень',
+    osm: 'OpenStreetMap',
+    water: 'JRC Global Surface Water, 30 м',
+    green: 'NASA MODIS',
+    density: 'NASA SEDAC GPW',
+    land: 'NASA MODIS MCD12Q1, 500 м',
+  },
+  answersTitle: 'Висновки простою мовою',
+  answersNote: 'Що випливає з даних про цю ділянку. Біля кожної відповіді — факти, на яких вона ґрунтується.',
+  house: 'Чи можна тут будувати хату й жити?',
+  farm: 'Чи підходить ділянка для ферми й городу?',
+  crops: 'Що тут можна вирощувати',
+  solar: 'Чи варто ставити сонячні панелі?',
+  levels: {
+    house: { good: 'Так, підходить', fair: 'Можна, але з умовами', poor: 'Не варто', unknown: 'Мало даних' } as Record<Level, string>,
+    farm: { good: 'Так, добре підходить', fair: 'Можна, з вкладеннями', poor: 'Погано підходить', unknown: 'Мало даних' } as Record<Level, string>,
+    solar: { good: 'Так, вигідно', fair: 'Помірно', poor: 'Сонця замало', unknown: 'Мало даних' } as Record<Level, string>,
+  },
+  cropsNote: 'Орієнтовно, за довжиною теплого сезону, теплом, опадами й кислотністю ґрунту. Краще поспілкуватися з місцевими агрономами.',
+  noCrops: 'За кліматом тут не вирощують звичних культур (холодно, сухо або замало даних).',
+  water: '(зі зрошенням)',
+  cropNames: {
+    wheat: 'пшениця',
+    barley: 'ячмінь',
+    rye: 'жито',
+    corn: 'кукурудза',
+    sunflower: 'соняшник',
+    soy: 'соя',
+    rapeseed: 'ріпак',
+    potato: 'картопля',
+    buckwheat: 'гречка',
+    vegetables: 'овочі (томати, перець, огірки)',
+    grapes: 'виноград',
+    orchard: 'сади (яблука, груші, сливи)',
+    rice: 'рис',
+    sorghum: 'сорго й просо',
+    cotton: 'бавовна',
+    tropical: 'тропічні культури (банани, какао, кава)',
+    pasture: 'пасовища й сіно для худоби',
+  } as Record<CropId, string>,
+  landTitle: 'Земля й ґрунт',
+  landCover: 'Що вкриває землю',
+  soilTitle: 'Ґрунт',
+  fertility: { good: 'Родючий ґрунт', fair: 'Ґрунт середньої родючості', poor: 'Бідний ґрунт', unknown: 'Родючість невідома' } as Record<Level, string>,
+  soilTypeWait: 'Тип ґрунту питаю в ISRIC — їхній сервіс відповідає повільно…',
+  soilTypeNone: 'Служба ISRIC не відповіла, тому тип ґрунту не названо; родючість оцінено за властивостями ґрунту.',
+  terrainTitle: 'Рельєф',
+  waterTitle: 'Вода, повені й дамби',
+  flood: { high: 'Високий ризик затоплення', medium: 'Можливе затоплення', low: 'Малий ризик затоплення', none: 'Затоплення малоймовірне', unknown: 'Ризик затоплення невідомий' } as Record<Risk, string>,
+  waterMapNote: 'Синім на знімку можна показати, де бувала вода з 1984 по 2021 рік (кнопка «Вода» на мапі).',
+  climateTitle: 'Клімат',
+  climateText: (rain: string, temp: string, months: number, frost: string, hot: string, cold: string, recHot: string, recCold: string) =>
+    `За рік випадає ${rain} мм опадів. Середня температура ${temp} °C; ${months} міс. на рік середня температура 5 °C і вище — тоді ростуть рослини. Морозних днів — ${frost} на рік. Звичайного року найспекотніший день сягає ${hot} °C, а найхолодніша ніч — ${cold} °C (рекорди 2001–2025: ${recHot} і ${recCold} °C).`,
+  rainChart: 'Опади й температура по місяцях',
+  months: ['Січ', 'Лют', 'Бер', 'Кві', 'Тра', 'Чер', 'Лип', 'Сер', 'Вер', 'Жов', 'Лис', 'Гру'],
+  fireTitle: 'Пожежі',
+  fire: { high: 'Пожежі часті', medium: 'Пожежі бувають', low: 'Пожежі рідкісні', none: 'Пожеж не було', unknown: 'Невідомо' } as Record<Risk, string>,
+  peopleTitle: 'Люди, дороги, світло',
+  places: 'Населені пункти поруч',
+  inside: 'на ділянці',
+  noPlaces: 'У межах 35 км від ділянки на карті OpenStreetMap немає населених пунктів.',
+  warTitle: 'Безпека (війна)',
+  warNone: 'Ділянка не була під окупацією (дані DeepState з 2022 року).',
+  frontKm: (km: number) => `До окупованої території ${km} км.`,
+  borderKm: (km: number) => `До кордону з Росією ${km} км.`,
+  mapTitle: 'Знімок ділянки',
+  mapNote: 'Безхмарний знімок Sentinel-2 (10 м); при сильному наближенні — детальний знімок Esri (до ~0,5 м: видно будинки й дерева). Знімки зроблено в різні роки.',
+  mapWater: 'Вода 1984–2021',
+  mapFit: 'Уся ділянка',
+  attribution: 'Sentinel-2 cloudless 2023 © EOX (CC BY-NC-SA 4.0), Copernicus Sentinel; World Imagery © Esri, Maxar, Earthstar Geographics; Global Surface Water © EC JRC/Google',
+  method:
+    'Як це зроблено: висоти — сітка 9 × 9 точок; ґрунт — середнє клітинок по 5 км; клімат — точка в центрі ділянки; пожежі — один день на тиждень за два роки (супутник NOAA-20); населені пункти, річки, дамби й дороги — OpenStreetMap у межах 35 км; ризик прориву дамби — грубе порівняння висот, не гідрологічна модель.',
+  askTitle: 'Спитати про ділянку (ШІ)',
+  askNote: 'Поставте будь-яке запитання — відповість Google Gemini, спираючись лише на дані цього звіту. ШІ може помилятися: важливе перевіряйте.',
+  keyLabel: 'Ваш ключ Gemini API',
+  keyNote: 'Зберігається лише в цьому браузері й надсилається тільки до Google. Безкоштовний ключ — в Google AI Studio. На безкоштовному рівні Google може використовувати запити для покращення своїх моделей; є обмеження кількості запитів.',
+  keyGet: 'Отримати ключ',
+  keySave: 'Зберегти ключ',
+  keyForget: 'Забути ключ',
+  question: 'Ваше запитання',
+  placeholder: 'Наприклад: чи вийде тут вирощувати полуницю? чи буде в погребі вода навесні?',
+  ask: 'Спитати',
+  asking: 'Gemini думає…',
+  answerBy: (model: string) => `Відповідь ${model} на основі даних звіту`,
+  errors: { key: 'Ключ не підходить: перевірте його в Google AI Studio.', quota: 'Вичерпано безкоштовний ліміт запитів — спробуйте за хвилину або завтра.', other: 'Gemini не відповів', wait: 'Дочекайтеся, поки завантажаться дані ділянки.' },
+};
+
+type Words = typeof uk & { why: (w: Why, nf: N) => string; land: Record<LandClass, string> };
+
+const ukWords: Words = {
+  ...uk,
+  why: ukWhy,
+  land: { forest: 'ліс', shrub: 'чагарники', savanna: 'савана', grass: 'луки й степ', wetland: 'болото', crop: 'поля', cropmix: 'поля впереміш із природою', urban: 'забудова', snow: 'сніг і лід', barren: 'голий ґрунт', water: 'вода' },
+};
+
+const enWords: Words = {
+  ...uk,
+  select: {
+    button: 'Select an area (S)',
+    hint: 'Drag a frame around the area you want to study. Esc cancels.',
+    chosen: (size) => `Area ${size}`,
+    open: 'Study the area',
+    again: 'Another area',
+    missed: 'The frame missed the Earth — try again.',
+  },
+  kicker: 'Area report',
+  title: (place, km) => (place ? (km !== undefined && km > 15 ? `The area ${Math.round(km)} km from ${place}` : `The area near ${place}`) : 'The chosen area'),
+  lead: (size, country) => `${size}${country ? `, ${country}` : ''}. Every conclusion comes from open satellite and map data; next to each number is its source. A guide, not a survey: check on the ground before buying land or building.`,
+  size: (w, h, a) => `${w} × ${h} km (${a} km²)`,
+  tooBig: (km, max) => `The area is too big (${km} km): choose at most ${max} km, or the numbers would average a whole region.`,
+  noBox: 'No area chosen. On the 3D globe press "Select an area" or the S key and drag a frame with the mouse.',
+  toGlobe: 'Select on the globe',
+  loading: 'Loading…',
+  failed: 'The source is not answering',
+  noData: 'No data',
+  nav: { answers: 'Answers', map: 'Picture', land: 'Land and soil', water: 'Water', climate: 'Climate', fire: 'Fires', people: 'People and roads', war: 'Safety', ask: 'Ask' },
+  tallyTitle: 'The area in numbers',
+  tallyNote: 'Numbers from different sources and of different detail (30 m to 50 km): each says where it comes from.',
+  stats: {
+    height: 'height above sea level (lowest–highest)',
+    rain: 'rain a year',
+    temp: 'mean yearly temperature',
+    humus: 'organic carbon in the soil (0–30 cm)',
+    soilType: 'soil type',
+    fires: 'days with fire a year (estimate)',
+    village: (name) => `to ${name}`,
+    water: 'of the area was under water at times (1984–2021)',
+    green: 'summer greenness (NDVI, 0–1)',
+    density: 'people per km² (2020)',
+    sun: 'of sun per m² a day',
+  },
+  units: { m: 'm', mm: 'mm', km: 'km', perKm: 'per km²', gkg: 'g/kg', days: 'days', kwh: 'kWh' },
+  sources: { ...uk.sources, climate: 'NASA POWER, 2001–2025', soil: 'ISRIC SoilGrids 2.0, 5 km', fires: 'NASA FIRMS VIIRS, 2 years, one day a week' },
+  answersTitle: 'Answers in plain words',
+  answersNote: 'What the data says about this area. Each answer lists the facts it rests on.',
+  house: 'Can I build a house and live here?',
+  farm: 'Is it good for a farm or a garden?',
+  crops: 'What can grow here',
+  solar: 'Are solar panels worth it?',
+  levels: {
+    house: { good: 'Yes, it suits', fair: 'Possible, with conditions', poor: 'Better not', unknown: 'Too little data' },
+    farm: { good: 'Yes, it suits well', fair: 'Possible, with investment', poor: 'Poorly suited', unknown: 'Too little data' },
+    solar: { good: 'Yes, worth it', fair: 'Moderately', poor: 'Too little sun', unknown: 'Too little data' },
+  },
+  cropsNote: 'Roughly, from the length of the warm season, the warmth, the rain and the soil pH. Local agronomists know best.',
+  noCrops: 'By its climate the usual crops do not grow here (too cold, too dry, or too little data).',
+  water: '(with irrigation)',
+  cropNames: {
+    wheat: 'wheat',
+    barley: 'barley',
+    rye: 'rye',
+    corn: 'maize',
+    sunflower: 'sunflower',
+    soy: 'soybeans',
+    rapeseed: 'rapeseed',
+    potato: 'potatoes',
+    buckwheat: 'buckwheat',
+    vegetables: 'vegetables (tomatoes, peppers, cucumbers)',
+    grapes: 'grapes',
+    orchard: 'orchards (apples, pears, plums)',
+    rice: 'rice',
+    sorghum: 'sorghum and millet',
+    cotton: 'cotton',
+    tropical: 'tropical crops (bananas, cocoa, coffee)',
+    pasture: 'pasture and hay for livestock',
+  },
+  landTitle: 'Land and soil',
+  landCover: 'What covers the land',
+  soilTitle: 'Soil',
+  fertility: { good: 'A fertile soil', fair: 'An average soil', poor: 'A poor soil', unknown: 'Fertility unknown' },
+  soilTypeWait: 'Asking ISRIC for the soil type — its service is slow…',
+  soilTypeNone: 'ISRIC did not answer, so the soil type is not named; fertility comes from the soil properties.',
+  terrainTitle: 'Relief',
+  waterTitle: 'Water, floods and dams',
+  flood: { high: 'A high risk of flooding', medium: 'Flooding is possible', low: 'A small risk of flooding', none: 'Flooding is unlikely', unknown: 'Flood risk unknown' },
+  waterMapNote: 'The map can show in blue where water was seen from 1984 to 2021 (the "Water" button on the map).',
+  climateTitle: 'Climate',
+  climateText: (rain, temp, months, frost, hot, cold, recHot, recCold) =>
+    `${rain} mm of rain and snow a year. A mean temperature of ${temp} °C; for ${months} months a year the mean is 5 °C or more — when plants grow. ${frost} frosty days a year. In a usual year the hottest day reaches ${hot} °C and the coldest night ${cold} °C (records of 2001–2025: ${recHot} and ${recCold} °C).`,
+  rainChart: 'Rain and temperature by month',
+  months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+  fireTitle: 'Fires',
+  fire: { high: 'Fires are frequent', medium: 'Fires happen', low: 'Fires are rare', none: 'No fires seen', unknown: 'Unknown' },
+  peopleTitle: 'People, roads, power',
+  places: 'Settlements nearby',
+  inside: 'in the area',
+  noPlaces: 'OpenStreetMap has no settlement within 35 km of the area.',
+  warTitle: 'Safety (the war)',
+  warNone: 'The area was not occupied (DeepState data since 2022).',
+  frontKm: (km) => `The occupied territory is ${km} km away.`,
+  borderKm: (km) => `The border with Russia is ${km} km away.`,
+  mapTitle: 'The area from space',
+  mapNote: 'A cloud-free Sentinel-2 picture (10 m); close up, a detailed Esri picture (to ~0.5 m: houses and trees show). The pictures are from different years.',
+  mapWater: 'Water 1984–2021',
+  mapFit: 'Whole area',
+  method:
+    'How it is done: heights on a 9 × 9 grid; soil as the mean of 5 km cells; climate at the middle of the area; fires one day a week for two years (the NOAA-20 satellite); settlements, rivers, dams and roads from OpenStreetMap within 35 km; the dam-break risk is a rough comparison of heights, not a hydrological model.',
+  askTitle: 'Ask about the area (AI)',
+  askNote: 'Ask anything — Google Gemini answers from this report’s data only. AI can be wrong: check what matters.',
+  keyLabel: 'Your Gemini API key',
+  keyNote: 'Kept in this browser only and sent only to Google. A free key comes from Google AI Studio. On the free tier Google may use requests to improve its models, and the number of requests is limited.',
+  keyGet: 'Get a key',
+  keySave: 'Save the key',
+  keyForget: 'Forget the key',
+  question: 'Your question',
+  placeholder: 'For example: will strawberries grow here? will the cellar flood in spring?',
+  ask: 'Ask',
+  asking: 'Gemini is thinking…',
+  answerBy: (model) => `${model}'s answer from the report's data`,
+  errors: { key: 'The key does not work: check it in Google AI Studio.', quota: 'The free request limit is used up — try again in a minute or tomorrow.', other: 'Gemini did not answer', wait: 'Wait until the area’s data has loaded.' },
+  why: enWhy,
+  land: { forest: 'forest', shrub: 'shrubs', savanna: 'savanna', grass: 'grassland and steppe', wetland: 'marsh', crop: 'fields', cropmix: 'fields mixed with nature', urban: 'built-up', snow: 'snow and ice', barren: 'bare ground', water: 'water' },
+};
+
+export function useAreaText(): Words {
+  return useI18n().lang === 'uk' ? ukWords : enWords;
+}

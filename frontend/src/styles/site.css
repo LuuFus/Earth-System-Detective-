@@ -1273,7 +1273,8 @@ p {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  transform: translateY(-50%);
+  /* The mark's left edge is on the place (CSS2DObject centre 0, 0.5): back by half the pin. */
+  margin-left: -11px;
 }
 
 /* Hints about anomalies, shown when zoomed in: a map pin whose tip marks the place */

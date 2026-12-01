@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import { countryRegion, regionBox, regionCentre, type Region } from '../analysis/series';
 import { CountrySearch, type Found } from '../components/CountrySearch';
 import { CityCard } from '../components/studio/CityCard';
@@ -22,6 +22,8 @@ import {
   type GlobeHint,
   type GlobeMarker,
   type GlobeOutline,
+  type GlobeBox,
+  type GlobeFire,
   type GlobePoint,
   type GlobePoints,
   type GlobeStations,
@@ -36,7 +38,13 @@ import { HintCard, HintPreview } from '../components/studio/HintCard';
 import { AirCard } from '../components/studio/AirCard';
 import { RadCard } from '../components/studio/RadCard';
 import { isOldRad, loadRadiation, nearestRad, RAD_COLORS, radBand, radLabel, type RadStation } from '../data/radiation';
+import { Link } from 'react-router-dom';
 import { CursorInfo } from '../components/studio/CursorInfo';
+import { Icon } from '../components/studio/Icon';
+import { FireCard, type FireInfo } from '../components/studio/FireCard';
+import type { FireWhere } from '../data/fireFacts';
+import { boxSize, boxText, MAX_SIDE_KM } from '../data/area';
+import { useAreaText } from '../i18n/area';
 import { OccupationPlayer } from '../components/studio/OccupationPlayer';
 import { loadOccHistory, OccPainter, type OccHistory } from '../data/frontHistory';
 import { FiresPanel, MapControls, MapStyle, StoryPlayer, UkrainePanel, WeatherGlobeControls } from '../components/studio/LivePanels';
@@ -51,7 +59,7 @@ import { eventsFor } from '../data/events';
 import { countryAt, countryName, loadBorders, loadDistricts, loadCountries, loadLabels, type GeoBorders, type GeoCountry, type GeoLabels } from '../data/geo';
 import { HINT_KINDS, hintById, hints, whenText, type Hint } from '../data/hints';
 import { cellIndex } from '../data/gistemp';
-import { imageryDate, imageryYears, nearbyDates, variableById, type Variable, type VariableId } from '../data/variables';
+import { daysAgo, imageryDate, imageryYears, nearbyDates, variableById, type Variable, type VariableId } from '../data/variables';
 import { isOld, mergeAir, type AirStation } from '../data/air';
 import { useWaqi, WAQI_TOKEN } from '../data/waqi';
 import { entryText, levelWord, loadColorMap, lookup, type ColorMap } from '../data/colormaps';
@@ -135,10 +143,13 @@ export default function Explore() {
     const hydrated = { ...base, ...initial.state };
     return initial.caseToApply ? reducer(hydrated, { type: 'case', c: initial.caseToApply }) : hydrated;
   });
-  const [view, setView] = useState<GlobeView | null>(initial.view);
+  // The camera: kept in a ref, so turning the globe does not render the page again (it did, several
+  // times a second); only crossing the "close" distance below is a state.
+  const view = useRef<GlobeView | null>(initial.view);
+  const [near, setNear] = useState(!!initial.view && initial.view.distance < 2.0);
   // Regions and raions: fetched the first time the borders are on and the view comes close.
   const [nearOnce, setNearOnce] = useState(false);
-  if (!nearOnce && state.borders && view && view.distance < 2.0) setNearOnce(true);
+  if (!nearOnce && state.borders && near) setNearOnce(true);
   const districts = useLoaded(loadDistricts, nearOnce);
   // On a screen too narrow for both side panels with the globe between them, the one opened last
   // stays and the other folds away (the rail opens it again).
@@ -150,11 +161,16 @@ export default function Explore() {
     if (!was.analysis) dispatch({ type: 'panel', panel: null });
     else if (state.panel !== was.panel) dispatch({ type: 'analysis', open: false });
   }, [state.panel, state.analysisOpen]);
-  const [hover, setHover] = useState<GlobePoint | null>(null);
-  const onHover = useCallback((p: GlobePoint | null) => {
-    setHover(p);
-    if (p) setPointerSeen(true);
-  }, []);
+  // The place under the pointer: read by the readout alone, so moving the mouse does not render the
+  // whole page again.
+  const hover = useMemo(() => new HoverStore(), []);
+  const onHover = useCallback(
+    (p: GlobePoint | null) => {
+      hover.set(p);
+      if (p) setPointerSeen(true);
+    },
+    [hover],
+  );
   const [loading, setLoading] = useState(false);
   const [missedCountry, setMissedCountry] = useState(false);
 
@@ -385,8 +401,66 @@ export default function Explore() {
     },
     [pickStory],
   );
-  // The live fires are about now: while two years are compared on the shutter they would mislead.
-  const fires = story ? storyPoints : state.liveFires && state.compare === null ? liveFires : null;
+  // The archive day of the Fires layer, when it is on.
+  const fireLayerOn = state.variable === 'fires' || state.extra.includes('fires');
+  const archiveDay = fireLayerOn ? dateOf(variableById.fires, variableById.fires.imagery!, state.year) : null;
+  // The live fires are about now: while two years are compared on the shutter, or while the archive
+  // shows a day long past, today's points over it would read as that day's fires.
+  const livePast = archiveDay !== null && archiveDay < daysAgo(3);
+  const fires = story ? storyPoints : state.liveFires && state.compare === null && !livePast ? liveFires : null;
+
+  // An area framed on the globe for its report: S or the frame button starts the frame.
+  const areaText = useAreaText();
+  const [selecting, setSelecting] = useState(false);
+  const [area, setArea] = useState<GlobeBox | null>(null);
+  const startSelect = useCallback(() => {
+    setSelecting(true);
+    globe.current?.startSelect();
+  }, []);
+  const onSelect = useCallback((box: GlobeBox | null) => {
+    setSelecting(false);
+    if (box) setArea(box);
+  }, []);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // S, or the same key on a Ukrainian layout.
+      if (e.code === 'KeyS' || e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        startSelect();
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [startSelect]);
+
+  // One fire clicked on the globe: its card, with why it burns. A live point is read from the 48-hour
+  // data; a point of a fire story or of the archive layer from that day's archive.
+  const [fireCard, setFireCard] = useState<{ fire: GlobeFire; x: number; y: number } | null>(null);
+  const onFire = useCallback((fire: GlobeFire, x: number, y: number) => setFireCard({ fire, x, y }), []);
+  const onFireHover = useCallback((on: boolean) => hover.setFire(on), [hover]);
+  const fireWhere = useMemo<FireWhere | null>(() => {
+    if (!fireCard) return null;
+    const f = fireCard.fire;
+    if (!f.archive && f.index !== null && fires === liveFires && fireData && manifest) return { kind: 'live', fires: fireData, index: f.index, built: manifest.built };
+    if (!f.archive && f.index !== null && story && storyPoints?.time) {
+      const day = new Date(Date.parse(`${story.start}T00:00:00Z`) + storyPoints.time[f.index] * 3600_000).toISOString().slice(0, 10);
+      return { kind: 'archive', date: day, lat: f.lat, lon: f.lon };
+    }
+    return archiveDay ? { kind: 'archive', date: archiveDay, lat: f.lat, lon: f.lon } : null;
+  }, [fireCard, fires, liveFires, fireData, manifest, story, storyPoints, archiveDay]);
+  const fireInfo = useMemo<FireInfo | null>(() => {
+    if (fireWhere?.kind !== 'live') return null;
+    const { fires: d, index: i, built } = fireWhere;
+    const ageH = d.ageMin[i] / 60 + Math.max(0, (Date.now() - Date.parse(built)) / 3600_000);
+    return { lat: d.lat[i], lon: d.lon[i], ageH, seen: Date.now() - ageH * 3600_000, frp: d.frp[i], night: (d.flags[i] & 1) === 1, high: (d.flags[i] & 2) === 2 };
+  }, [fireWhere]);
+  // The card goes when what it was about leaves the globe.
+  useEffect(() => {
+    if (fireCard && !fireWhere) setFireCard(null);
+  }, [fireCard, fireWhere]);
 
   // Air quality (SaveEcoBot), checked again every five minutes while shown.
   const [aqi, setAqi] = useState<{ stations: AqiStation[] | null; error: boolean }>({ stations: null, error: false });
@@ -839,13 +913,29 @@ export default function Explore() {
     dispatch({ type: 'play', on });
   };
 
-  // Share link follows the state.
-  const query = toQuery(state, view);
+  // Share link follows the state and the camera.
+  const query = toQuery(state, view.current);
   const shareUrl = `${window.location.origin}${window.location.pathname}?${query}`;
-  useEffect(() => {
-    const id = window.setTimeout(() => window.history.replaceState(window.history.state, '', `${window.location.pathname}?${query}`), 400);
-    return () => window.clearTimeout(id);
-  }, [query]);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const urlTimer = useRef(0);
+  const writeUrl = useCallback(() => {
+    window.clearTimeout(urlTimer.current);
+    urlTimer.current = window.setTimeout(
+      () => window.history.replaceState(window.history.state, '', `${window.location.pathname}?${toQuery(stateRef.current, view.current)}`),
+      400,
+    );
+  }, []);
+  useEffect(writeUrl, [query, writeUrl]);
+  useEffect(() => () => window.clearTimeout(urlTimer.current), []);
+  const onView = useCallback(
+    (v: GlobeView) => {
+      view.current = v;
+      setNear(v.distance < 2.0);
+      writeUrl();
+    },
+    [writeUrl],
+  );
 
   const openCase = useCallback((c: Case) => {
     dispatch({ type: 'case', c });
@@ -992,32 +1082,35 @@ export default function Explore() {
     };
   }, [state.variable]);
 
-  // The value of the climate layer under the pointer.
-  let layerLine: string | null = null;
-  if (hover && state.variable === 'gistemp' && climate.data && climate.field) {
-    const v = climate.field.values[cellIndex(climate.data.meta, hover.lat, hover.lon)];
-    const unit = state.gistempMode === 'trend' ? t.explore.readout.perDecade : '°C';
-    layerLine = `${variableById.gistemp.name[lang]}: ${Number.isFinite(v) ? `${numberFormat(lang, state.gistempMode === 'trend' ? 2 : 1)(v)} ${unit}` : s.readout.noData}`;
-  } else if (hover && variable?.imagery?.points) {
-    // Fire points of one archive day: whether a point is under the pointer, and which day it is.
-    const c = globe.current?.sampleImagery(hover.lat, hover.lon);
-    const day = dateOf(variable, variable.imagery, state.year);
-    layerLine = liveText.layerScale.fireDay(whenText({ from: day }, lang), !!c && c[3] > 40);
-  } else if (hover && variable) {
-    // Any NASA GIBS layer: the colour under the pointer read back through the layer's colour map.
-    const c = colorMap ? globe.current?.sampleImagery(hover.lat, hover.lon) : null;
-    const hit = c && c[3] > 40 && colorMap ? lookup(colorMap, c[0], c[1], c[2]) : null;
-    const value = hit ? entryText(variable.id, hit.entry, lang) : null;
-    layerLine = `${variable.name[lang]}: ${value ? (colorMap!.numeric ? liveText.layerScale.level(value, levelWord(hit!.at, lang)) : value) : colorMap ? liveText.layerScale.noValue : ''}`.replace(/: $/, '');
-  }
-  if (hover && state.radiation) {
-    // The nearest station within 25 km: a reading at a place, not a guess between stations.
-    const near = nearestRad(radIndex, radiation, hover.lat, hover.lon);
-    if (near) {
-      const lt = liveText.ukraine;
-      layerLine = lt.radiationAt(radLabel(near.s.usv, lang), lt.radiationLevel[radBand(near.s.usv)], numberFormat(lang, 0)(near.km));
+  // The value of the map layer under the pointer (read by the readout as the pointer moves).
+  const layerLineAt = (p: GlobePoint): string | null => {
+    let layerLine: string | null = null;
+    if (state.variable === 'gistemp' && climate.data && climate.field) {
+      const v = climate.field.values[cellIndex(climate.data.meta, p.lat, p.lon)];
+      const unit = state.gistempMode === 'trend' ? t.explore.readout.perDecade : '°C';
+      layerLine = `${variableById.gistemp.name[lang]}: ${Number.isFinite(v) ? `${numberFormat(lang, state.gistempMode === 'trend' ? 2 : 1)(v)} ${unit}` : s.readout.noData}`;
+    } else if (variable?.imagery?.points) {
+      // Fire points of one archive day: whether a point is under the pointer, and which day it is.
+      const c = globe.current?.sampleImagery(p.lat, p.lon);
+      const day = dateOf(variable, variable.imagery, state.year);
+      layerLine = liveText.layerScale.fireDay(whenText({ from: day }, lang), !!c && c[3] > 40);
+    } else if (variable) {
+      // Any NASA GIBS layer: the colour under the pointer read back through the layer's colour map.
+      const c = colorMap ? globe.current?.sampleImagery(p.lat, p.lon) : null;
+      const hit = c && c[3] > 40 && colorMap ? lookup(colorMap, c[0], c[1], c[2]) : null;
+      const value = hit ? entryText(variable.id, hit.entry, lang) : null;
+      layerLine = `${variable.name[lang]}: ${value ? (colorMap!.numeric ? liveText.layerScale.level(value, levelWord(hit!.at, lang)) : value) : colorMap ? liveText.layerScale.noValue : ''}`.replace(/: $/, '');
     }
-  }
+    if (state.radiation) {
+      // The nearest station within 25 km: a reading at a place, not a guess between stations.
+      const station = nearestRad(radIndex, radiation, p.lat, p.lon);
+      if (station) {
+        const lt = liveText.ukraine;
+        layerLine = lt.radiationAt(radLabel(station.s.usv, lang), lt.radiationLevel[radBand(station.s.usv)], numberFormat(lang, 0)(station.km));
+      }
+    }
+    return layerLine;
+  };
 
   const panelTitle = state.panel ? s.rail[state.panel] : '';
 
@@ -1080,9 +1173,14 @@ export default function Explore() {
         wind={globeWind}
         onHint={onHint}
         onHintHover={onHintHover}
+        onFire={onFire}
+        onFireHover={onFireHover}
+        firePick={!state.analysisOpen && !selecting}
+        onSelect={onSelect}
+        area={area}
         onHover={onHover}
         onPick={onPick}
-        onView={setView}
+        onView={onView}
         onLoadingChange={setLoading}
         apiRef={globe}
       />
@@ -1124,11 +1222,10 @@ export default function Explore() {
           )}
           {state.panel === 'fires' && (
             <FiresPanel
-              archiveDay={
-                state.variable === 'fires' || state.extra.includes('fires') ? dateOf(variableById.fires, variableById.fires.imagery!, state.year) : null
-              }
+              archiveDay={archiveDay}
               onArchiveDay={(date) => dispatch({ type: 'show', variable: 'fires', date, keep: true })}
               comparing={state.compare !== null}
+              liveHidden={livePast}
               liveFires={state.liveFires}
               onLiveFires={(on) => dispatch({ type: 'set', state: { liveFires: on } })}
               manifest={manifest}
@@ -1355,7 +1452,37 @@ export default function Explore() {
         onLight={(l) => dispatch({ type: 'set', state: { light: l } })}
         onBorders={(on) => dispatch({ type: 'borders', on })}
       />
-      <MapControls onZoom={(f) => globe.current?.zoomBy(f)} onHome={() => globe.current?.home()} />
+      <MapControls onZoom={(f) => globe.current?.zoomBy(f)} onHome={() => globe.current?.home()} onSelect={startSelect} selectLabel={areaText.select.button} selecting={selecting} />
+      {selecting && (
+        <p className="area-select area-select--hint" role="status">
+          {areaText.select.hint}
+        </p>
+      )}
+      {!selecting &&
+        area &&
+        (() => {
+          const sz = boxSize(area);
+          const side = Math.max(sz.width, sz.height);
+          const nf = (n: number) => new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: n < 10 ? 1 : 0 }).format(n);
+          return (
+            <div className="area-select" role="group" aria-label={areaText.select.chosen('')}>
+              <strong>{areaText.select.chosen(areaText.size(nf(sz.width), nf(sz.height), nf(sz.area)))}</strong>
+              {side > MAX_SIDE_KM ? (
+                <span className="note note--warn">{areaText.tooBig(nf(side), MAX_SIDE_KM)}</span>
+              ) : (
+                <Link className="chip-btn area-select__go" to={`/area?b=${boxText(area)}`}>
+                  {areaText.select.open} →
+                </Link>
+              )}
+              <button type="button" className="chip-btn" onClick={startSelect}>
+                {areaText.select.again}
+              </button>
+              <button type="button" className="icon-btn icon-btn--bare" aria-label={s.close ?? 'Close'} onClick={() => setArea(null)}>
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+          );
+        })()}
 
       {!story && !occOpen && (dated || state.variable === 'gistemp' || state.analysisOpen) && (
         <Timeline
@@ -1429,8 +1556,23 @@ export default function Explore() {
 
       <OnNow items={onNow} onAllOff={() => dispatch({ type: 'allOff' })} />
 
+      {fireCard && fireWhere && (
+        <FireCard
+          fire={fireInfo}
+          where={fireWhere}
+          frame={frame}
+          x={fireCard.x}
+          y={fireCard.y}
+          town={(() => {
+            const near = cityList ? nearestCity(cityList, fireCard.fire.lat, fireCard.fire.lon, 80) : null;
+            return near ? { name: near.city[lang], km: near.km } : null;
+          })()}
+          war={null}
+          onClose={() => setFireCard(null)}
+        />
+      )}
       {!airHover && !radHover && (
-        <CursorInfo point={hover} frame={frame} fires={fireData} air={airIndex} hints={hints} layerLine={layerLine} />
+        <HoverReadout store={hover} lineAt={layerLineAt} fireHint={liveText.cursor.fireClick} frame={frame} fires={fireData} air={airIndex} hints={hints} />
       )}
       {loading && (
         <p className="explore__status" role="status">
@@ -1439,4 +1581,31 @@ export default function Explore() {
       )}
     </main>
   );
+}
+
+/** The place under the pointer and whether a fire is there, for the readout alone. */
+class HoverStore {
+  private state: { point: GlobePoint | null; fire: boolean } = { point: null, fire: false };
+  private listeners = new Set<() => void>();
+  readonly get = () => this.state;
+  readonly subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  set(p: GlobePoint | null) {
+    if (p === this.state.point) return;
+    this.state = { ...this.state, point: p };
+    this.listeners.forEach((fn) => fn());
+  }
+  setFire(on: boolean) {
+    if (on === this.state.fire) return;
+    this.state = { ...this.state, fire: on };
+    this.listeners.forEach((fn) => fn());
+  }
+}
+
+/** The card under the pointer: renders on its own as the pointer moves. */
+function HoverReadout({ store, lineAt, fireHint, ...rest }: { store: HoverStore; lineAt: (p: GlobePoint) => string | null; fireHint: string } & Omit<ComponentProps<typeof CursorInfo>, 'point' | 'layerLine' | 'hint'>) {
+  const { point, fire } = useSyncExternalStore(store.subscribe, store.get);
+  return <CursorInfo point={point} layerLine={point ? lineAt(point) : null} hint={fire ? fireHint : null} {...rest} />;
 }

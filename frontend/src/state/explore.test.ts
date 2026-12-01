@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromQuery, initialState, reducer, toQuery } from './explore';
+import { fromQuery, initialState, reducer, sameDayIn, toQuery } from './explore';
 
 describe('share links', () => {
   it('a link with a layer and no chart charts that layer', () => {
@@ -169,5 +169,20 @@ describe('the globe follows the analysis', () => {
     const place = { uk: 'Сімферополь (за 10 км), Україна', en: 'Simferopol (10 km away), Ukraine' };
     expect(reducer(s, { type: 'regionPlace', slot: 'A', lat: 45, lon: 34, place }).regionA).toMatchObject({ place });
     expect(reducer(s, { type: 'regionPlace', slot: 'A', lat: 46, lon: 34, place }).regionA).not.toHaveProperty('place');
+  });
+});
+
+describe('the picked day across years', () => {
+  it('keeps the day of the year when the map year changes', () => {
+    expect(sameDayIn('2026-11-29', 2019)).toBe('2019-11-29');
+    expect(sameDayIn('2024-02-29', 2023)).toBe('2023-02-28');
+    expect(sameDayIn('2024-02-29', 2028)).toBe('2028-02-29');
+    expect(sameDayIn(null, 2020)).toBeNull();
+  });
+
+  it('moves the fires archive day with the year instead of dropping it', () => {
+    const s = reducer(initialState, { type: 'show', variable: 'fires', date: '2026-11-29', keep: true });
+    expect(s.day).toBe('2026-11-29');
+    expect(reducer(s, { type: 'year', year: 2020 }).day).toBe('2020-11-29');
   });
 });

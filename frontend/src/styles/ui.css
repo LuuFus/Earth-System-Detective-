@@ -7405,18 +7405,17 @@ a.chip-btn {
   height: 12px;
   border-radius: 6px;
 }
-.smoke-key--smoke,
-.smoke-key--fire {
+.smoke-key--smoke {
   display: grid;
   place-items: center;
   height: 18px;
-}
-.smoke-key--smoke {
   color: #8f8a84;
 }
+/* A fire: a glowing dot, as the scene draws it. */
 .smoke-key--fire {
-  color: #ff8a1f;
-  filter: drop-shadow(0 0 3px rgb(255 160 40 / 0.6));
+  border-radius: 50%;
+  width: 12px;
+  background: radial-gradient(circle, #fff4be 0 25%, #ff9628 55%, transparent 72%);
 }
 .smoke-key--wind {
   height: 2px;
@@ -7497,6 +7496,103 @@ a.chip-btn {
 .fire-card__smoke {
   justify-self: start;
   margin-top: 4px;
+}
+
+/* The readout over a fire: a click opens its card */
+.cursor-info__click {
+  margin: 0;
+  color: #ffb54d;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+/* Why a fire burns: the cause, how sure, the facts behind it */
+.fire-cause {
+  display: grid;
+  gap: 6px;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+.fire-cause__title {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.fire-cause__loading {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  animation: fire-cause-wait 1.4s ease-in-out infinite;
+}
+@keyframes fire-cause-wait {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fire-cause__loading {
+    animation: none;
+  }
+}
+.fire-cause__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--fs-sm, 14px);
+  line-height: 1.3;
+}
+.fire-cause__sure {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fire-cause__sure--high {
+  background: rgb(52 209 122 / 0.16);
+  color: #6ee7a4;
+}
+.fire-cause__sure--medium {
+  background: rgb(255 210 63 / 0.14);
+  color: #ffd86b;
+}
+.fire-cause__sure--low {
+  background: rgb(255 159 10 / 0.14);
+  color: #ffb54d;
+}
+.fire-cause__sure--none {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--text-2);
+}
+.fire-cause__text {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.fire-cause__sub {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.fire-cause__list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-1);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+.fire-cause__list--muted {
+  color: var(--text-2);
 }
 
 /* ---------- City card and the comparison by everything ---------- */
@@ -8254,4 +8350,302 @@ a.chip-btn {
 .air-cmp__nums b {
   color: var(--text-1);
   font-weight: 600;
+}
+
+/* ---------- Area report (/area) ---------- */
+.area .war-tally small {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.area-map {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-sheet);
+  background: var(--surface-1);
+}
+.area-map__map {
+  height: min(62vh, 560px);
+}
+.area-map__tools {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.area-map__tools .chip-btn {
+  background: color-mix(in oklab, var(--color-void) 78%, transparent);
+  backdrop-filter: blur(6px);
+}
+.area-map__tools .chip-btn[aria-pressed='true'] {
+  background: #2b6bd8;
+  color: #fff;
+}
+.area-sec {
+  display: grid;
+  gap: var(--space-3);
+  scroll-margin-top: 80px;
+}
+.area-h3 {
+  margin: var(--space-2) 0 0;
+  font: 600 var(--fs-sm, 13px) / 1.3 var(--font-body);
+  color: var(--text-2);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.area-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--space-5);
+}
+.area-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--space-3);
+}
+.area-answer {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-radius: var(--r-sheet);
+  background: var(--surface-1);
+  min-width: 0;
+}
+.area-answer h3 {
+  margin: 0;
+  font: 600 19px / 1.3 var(--font-body);
+}
+.area-badge {
+  justify-self: start;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.area-badge--good {
+  background: rgb(52 209 122 / 0.16);
+  color: #6ee7a4;
+}
+.area-badge--fair {
+  background: rgb(255 210 63 / 0.15);
+  color: #ffd86b;
+}
+.area-badge--poor {
+  background: rgb(255 90 95 / 0.16);
+  color: #ff8a8e;
+}
+.area-badge--unknown {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--text-2);
+}
+.area-why {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-why__item {
+  position: relative;
+  padding-left: 22px;
+  color: var(--text-1);
+  line-height: 1.5;
+}
+.area-why__item::before {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+.area-why__item--plus::before {
+  content: '+';
+  color: #6ee7a4;
+}
+.area-why__item--minus::before {
+  content: '−';
+  color: #ff8a8e;
+}
+.area-why__item--neutral::before {
+  content: '·';
+  color: var(--text-3);
+}
+.area-crops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-crops li {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.area-crops small {
+  color: var(--text-3);
+}
+.area-bars {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-bars li {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) 2fr auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+.area-bars__bar {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #6ee7a4 var(--w), rgb(255 255 255 / 0.08) var(--w));
+}
+.area-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-chart {
+  margin: 0;
+}
+.area-chart svg {
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+}
+.area-chart__rain {
+  fill: rgb(90 160 255 / 0.55);
+}
+.area-chart__temp {
+  fill: none;
+  stroke: #ffb54d;
+  stroke-width: 2.5;
+}
+.area-chart__zero {
+  stroke: rgb(255 255 255 / 0.18);
+  stroke-dasharray: 4 4;
+}
+.area-chart__t,
+.area-chart__m {
+  fill: var(--text-2);
+  font-size: 12px;
+  text-anchor: middle;
+}
+.area-wait {
+  animation: fire-cause-wait 1.4s ease-in-out infinite;
+}
+.area-ask__key,
+.area-ask__form {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 720px;
+}
+.area-ask__key label,
+.area-ask__form label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.area-ask__key input,
+.area-ask__form textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 15px;
+  resize: vertical;
+}
+.area-ask__key {
+  grid-template-columns: 1fr auto auto;
+  align-items: end;
+}
+.area-ask__key .note {
+  grid-column: 1 / -1;
+}
+.area-ask__row {
+  display: flex;
+  gap: var(--space-2);
+}
+.area-ask__go {
+  background: var(--accent);
+  color: var(--color-void);
+}
+.area-ask__answer {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 760px;
+  padding: var(--space-5);
+  border-radius: var(--r-sheet);
+  background: var(--surface-1);
+  line-height: 1.6;
+}
+.area-ask__answer p {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .area-ask__key {
+    grid-template-columns: 1fr;
+  }
+  .area-bars li {
+    grid-template-columns: 1fr 1fr auto;
+  }
+}
+
+/* Choosing an area on the globe: the frame, the hint and the card of the chosen area */
+.globe--selecting .globe__canvas {
+  cursor: crosshair;
+}
+.globe__frame {
+  position: absolute;
+  z-index: 3;
+  border: 2px dashed #ffd23f;
+  border-radius: 4px;
+  background: rgb(255 210 63 / 0.08);
+  box-shadow: 0 0 0 1px rgb(3 6 15 / 0.6);
+  pointer-events: none;
+}
+.area-select {
+  position: fixed;
+  top: 128px;
+  left: 50%;
+  z-index: 31;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  max-width: min(680px, calc(100vw - 32px));
+  padding: 10px 12px 10px 18px;
+  border-radius: 999px;
+  background: var(--surface-1);
+  box-shadow: var(--shadow-float);
+  transform: translateX(-50%);
+}
+.area-select--hint {
+  margin: 0;
+  padding: 10px 18px;
+  color: var(--text-1);
+  font-size: var(--fs-sm, 13px);
+  pointer-events: none;
+}
+.area-select__go {
+  background: #ffd23f;
+  color: #03060f;
+  font-weight: 650;
+}
+.map-controls__btn[aria-pressed='true'] {
+  background: #ffd23f;
+  color: #03060f;
 }

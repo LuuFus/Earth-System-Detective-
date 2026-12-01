@@ -24,6 +24,8 @@ type Props = {
   hints: Hint[];
   /** The value of the map layer under the pointer, when there is one. */
   layerLine: string | null;
+  /** What a click here does (a fire under the pointer: its card). */
+  hint?: string | null;
 };
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -39,7 +41,7 @@ if (typeof window !== 'undefined') {
   }, { passive: true });
 }
 
-export function CursorInfo({ point, frame, fires, air, hints, layerLine }: Props) {
+export function CursorInfo({ point, frame, fires, air, hints, layerLine, hint: clickHint }: Props) {
   const { lang } = useI18n();
   const t = useLiveText().cursor;
   const ref = useRef<HTMLDivElement>(null);
@@ -139,6 +141,7 @@ export function CursorInfo({ point, frame, fires, air, hints, layerLine }: Props
         )}
       </p>
       {layerLine && <p className="cursor-info__layer">{layerLine}</p>}
+      {clickHint && <p className="cursor-info__click">{clickHint}</p>}
       {events.length > 0 && (
         <ul className="cursor-info__events">
           {events.map((e) => (
