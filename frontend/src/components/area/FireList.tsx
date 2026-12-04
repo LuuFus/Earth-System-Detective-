@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Place } from '../../data/area';
-import { byYear, burnSpan, causeFromLand, type AreaFire, type BurnSpan } from '../../data/areaFires';
+import { byYear, burnSpan, pickCause, type AreaFire, type BurnSpan } from '../../data/areaFires';
 import { placesFrom } from '../../data/areaPlaces';
 import { fireReport, type FireReport } from '../../data/fireFacts';
 import { useAreaText } from '../../i18n/area';
@@ -126,12 +126,15 @@ function FireCard({ fire, places, detail, onAsk, onShow }: { fire: AreaFire; pla
   // The one nearest settlement to the fire itself.
   const near = placesFrom(places, fire)[0];
 
-  // From the reported cause; when the satellite data cannot tell, from the land alone.
+  // The reported cause, unless what EFFIS mapped under the burn says otherwise (see `pickCause`).
   const cause = (() => {
-    const e = done?.report?.explanation;
-    if (e && e.cause !== 'unknown') return { id: e.cause, confidence: e.confidence, evidence: e.evidence.slice(0, 2), fromLand: false };
-    const id = causeFromLand(fire.land);
-    return id === 'unknown' ? null : { id, confidence: 'low' as const, evidence: [], fromLand: true };
+    if (!done) return null;
+    const e = done.report?.explanation ?? null;
+    const p = pickCause(e, fire.land);
+    if (p.cause === 'unknown') return null;
+    // Land-naming evidence goes when EFFIS's land won; one line says what EFFIS mapped instead.
+    const kept = (e && !p.fromEffis ? e.evidence : e ? e.evidence.filter((x) => x.k !== 'land') : []).slice(0, 2).map((x) => c.evidence(x, (n) => nf(n), (iso) => day(iso.slice(0, 10))));
+    return { id: p.cause, confidence: p.confidence, evidence: p.fromEffis && landName ? [t.fires.effisLand(landName), ...kept] : kept, fromLand: p.fromEffis && !e };
   })();
 
   const spanLine = (() => {
@@ -166,9 +169,9 @@ function FireCard({ fire, places, detail, onAsk, onShow }: { fire: AreaFire; pla
       {done && cause?.fromLand && <p className="note">{t.fires.causeFromLand}</p>}
       {cause && cause.evidence.length > 0 && (
         <ul className="area-why">
-          {cause.evidence.map((e, i) => (
+          {cause.evidence.map((line, i) => (
             <li key={i} className="area-why__item area-why__item--neutral">
-              {c.evidence(e, (n) => nf(n), (iso) => day(iso.slice(0, 10)))}
+              {line}
             </li>
           ))}
         </ul>

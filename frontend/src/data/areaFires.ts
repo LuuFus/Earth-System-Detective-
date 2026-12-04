@@ -8,6 +8,7 @@
 import { detectionsNear, type FireLayer } from '../components/globe/mvt';
 import type { Box } from './area';
 import type { LatLon } from './areaPlaces';
+import type { CauseId, Confidence, Explanation } from './fireCause';
 import { distanceKm } from './nearby';
 import { variableById } from './variables';
 
@@ -327,4 +328,23 @@ export function causeFromLand(land: FireLand | null): 'forest' | 'grass' | 'agri
   if (land.grass >= 0.5) return 'grass';
   if (land.crop >= 0.5) return 'agri';
   return 'unknown';
+}
+
+/** The causes `fireReport` reads from the land around a point: EFFIS's own land shares overrule them. */
+const LAND_CAUSES: CauseId[] = ['forest', 'grass', 'savanna', 'shrub', 'wetland', 'agri', 'urban'];
+
+/**
+ * The cause to show: `fireReport`'s answer, except that a land-based one (forest, grass, savanna...)
+ * gives way to what EFFIS mapped under the burnt area when that disagrees (medium when the share is
+ * 0.7 or more, else low). Signals of their own (war, strike, refinery, flare, volcano) always stand.
+ * `fromEffis` says the cause comes from the EFFIS land shares.
+ */
+export function pickCause(explanation: Explanation | null, land: FireLand | null): { cause: CauseId; confidence: Confidence; fromEffis: boolean } {
+  const fromLand = causeFromLand(land);
+  const own = explanation && explanation.cause !== 'unknown' ? explanation : null;
+  if (own && !LAND_CAUSES.includes(own.cause)) return { cause: own.cause, confidence: own.confidence, fromEffis: false };
+  if (fromLand === 'unknown') return own ? { cause: own.cause, confidence: own.confidence, fromEffis: false } : { cause: 'unknown', confidence: 'none', fromEffis: false };
+  if (own && own.cause === fromLand) return { cause: own.cause, confidence: own.confidence, fromEffis: false };
+  const share = fromLand === 'forest' ? land!.forest : fromLand === 'grass' ? land!.grass : land!.crop;
+  return { cause: fromLand, confidence: share >= 0.7 ? 'medium' : 'low', fromEffis: true };
 }

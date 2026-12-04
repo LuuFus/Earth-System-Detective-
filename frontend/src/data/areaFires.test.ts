@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { byYear, causeFromLand, dedupeEffis, effisResult, firmsEvents, isSmall, mergeFires, parseEffis, spanFromHits, type AreaFire, type FireDay } from './areaFires';
+import { byYear, causeFromLand, dedupeEffis, effisResult, firmsEvents, isSmall, mergeFires, parseEffis, pickCause, spanFromHits, type AreaFire, type FireDay, type FireLand } from './areaFires';
+
+import type { Explanation } from './fireCause';
 
 const box = { s: 51.2, w: 29.5, n: 51.5, e: 30.3 };
 
@@ -229,5 +231,23 @@ describe('effisResult', () => {
   it('flags a layer that returned as many features as asked for', () => {
     expect(effisResult(answer('a', 3), answer('n', 1), box, 3)!.truncated).toBe(true);
     expect(effisResult(answer('a', 2), answer('n', 1), box, 3)!.truncated).toBe(false);
+  });
+});
+
+describe('pickCause', () => {
+  const ex = (cause: Explanation['cause']): Explanation => ({ cause, confidence: 'high', evidence: [], unknowns: [] });
+  const land = (o: Partial<FireLand>): FireLand => ({ forest: 0, grass: 0, crop: 0, other: 0, ...o });
+
+  it('lets EFFIS land overrule a land-based cause', () => {
+    expect(pickCause(ex('savanna'), land({ forest: 0.91 }))).toEqual({ cause: 'forest', confidence: 'medium', fromEffis: true });
+  });
+  it('keeps causes that are signals of their own', () => {
+    expect(pickCause(ex('war'), land({ forest: 0.91 })).cause).toBe('war');
+  });
+  it('uses the land alone when there is no explanation', () => {
+    expect(pickCause(null, land({ crop: 0.6 }))).toEqual({ cause: 'agri', confidence: 'low', fromEffis: true });
+  });
+  it('is unknown with nothing to go on', () => {
+    expect(pickCause(null, null).cause).toBe('unknown');
   });
 });
