@@ -201,6 +201,9 @@ export type Climate = {
   rainMonths: number[]; // mm each month
   temp: number; // °C, yearly mean
   tempMonths: number[]; // °C, monthly means
+  /** Monthly means of the daily highest and lowest temperature, °C (NaN where NASA gave none). */
+  dayMonths: number[];
+  nightMonths: number[];
   /** The hottest day and the coldest night of a usual year (the mean of each year's extreme), °C. */
   hottest: number;
   coldest: number;
@@ -234,6 +237,8 @@ export function atHeight(c: Climate & { cellHeight: number }, height: number): C
     ...c,
     temp: c.temp + dt,
     tempMonths,
+    dayMonths: c.dayMonths.map((t) => t + dt),
+    nightMonths: c.nightMonths.map((t) => t + dt),
     hottest: c.hottest + dt,
     coldest: c.coldest + dt,
     growingMonths: tempMonths.filter((t) => t >= 5).length,
@@ -262,6 +267,8 @@ export async function climateAt(lat: number, lon: number): Promise<(Climate & { 
       rainMonths,
       temp: ok(p.T2M.ANN),
       tempMonths,
+      dayMonths: maxMonths,
+      nightMonths: minMonths,
       hottest: Math.max(...maxMonths.filter(Number.isFinite)),
       coldest: Math.min(...minMonths.filter(Number.isFinite)),
       recordHot: ok(p.T2M_MAX?.ANN),

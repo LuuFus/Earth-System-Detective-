@@ -209,18 +209,19 @@ export const climateYear = (d: Daily, southern: boolean): ClimateYear => {
   };
 };
 
-/** The coarser fallback from NASA POWER monthly means: the mean temperature stands for day and night, and the counts are unknown. */
+/** The coarser fallback from NASA POWER monthly means: day and night are NaN when NASA gave no highs and lows, and the counts are unknown. */
 export const fromPower = (c: Climate): ClimateYear => {
   const sm = seasonMonths(false);
   const seasons = Object.fromEntries(
     SEASONS.map((s) => {
-      const t = mean(sm[s].map((m) => c.tempMonths[m]));
-      return [s, { day: t, night: t, rain: sm[s].reduce((a, m) => a + c.rainMonths[m], 0), rainyDays: NaN, snowDays: NaN, dryRun: NaN }];
+      const day = mean(sm[s].map((m) => c.dayMonths?.[m] ?? NaN));
+      const night = mean(sm[s].map((m) => c.nightMonths?.[m] ?? NaN));
+      return [s, { day, night, rain: sm[s].reduce((a, m) => a + c.rainMonths[m], 0), rainyDays: NaN, snowDays: NaN, dryRun: NaN }];
     }),
   ) as Record<SeasonId, SeasonStats>;
   return {
     seasons,
-    months: c.rainMonths.map((rain, m) => ({ rain, rainyDays: NaN, day: c.tempMonths[m], night: c.tempMonths[m] })),
+    months: c.rainMonths.map((rain, m) => ({ rain, rainyDays: NaN, day: c.dayMonths?.[m] ?? NaN, night: c.nightMonths?.[m] ?? NaN })),
     wettest: argExtreme(c.rainMonths, 1),
     driest: argExtreme(c.rainMonths, -1),
     lastFrost: null,

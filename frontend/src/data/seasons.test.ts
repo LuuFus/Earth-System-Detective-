@@ -97,20 +97,32 @@ describe('climateYear', () => {
 });
 
 describe('fromPower', () => {
-  it('builds seasons from monthly means and leaves what it cannot know as NaN', () => {
-    const c = fromPower({
-      rain: 600,
-      rainMonths: [50, 40, 40, 40, 50, 60, 70, 60, 50, 40, 50, 50],
-      temp: 8,
-      tempMonths: [-3, -2, 3, 9, 15, 18, 20, 19, 14, 8, 2, -2],
-      hottest: 30, coldest: -15, recordHot: 38, recordCold: -30, frostDays: 100, sun: 3, wind: 3, humidity: 70, growingMonths: 7,
-    });
-    expect(c.seasons.summer.day).toBeCloseTo(19, 5);
+  const base = {
+    rain: 600,
+    rainMonths: [50, 40, 40, 40, 50, 60, 70, 60, 50, 40, 50, 50],
+    temp: 8,
+    tempMonths: [-3, -2, 3, 9, 15, 18, 20, 19, 14, 8, 2, -2],
+    dayMonths: [0, 1, 8, 15, 21, 24, 26, 25, 20, 13, 5, 0],
+    nightMonths: [-6, -5, -2, 3, 9, 12, 14, 13, 8, 3, -1, -5],
+    hottest: 30, coldest: -15, recordHot: 38, recordCold: -30, frostDays: 100, sun: 3, wind: 3, humidity: 70, growingMonths: 7,
+  };
+
+  it('builds seasons from the monthly highs and lows and leaves what it cannot know as NaN', () => {
+    const c = fromPower(base);
+    expect(c.seasons.summer.day).toBeCloseTo(25, 5);
+    expect(c.seasons.summer.night).toBeCloseTo(13, 5);
     expect(c.seasons.summer.rain).toBe(190);
     expect(c.seasons.summer.rainyDays).toBeNaN();
     expect(c.seasons.winter.dryRun).toBeNaN();
     expect(c.wettest).toBe(6);
     expect(c.driest).toBe(1);
+  });
+
+  it('gives NaN for day and night, not the mean, when NASA gave no highs and lows', () => {
+    const c = fromPower({ ...base, dayMonths: Array(12).fill(NaN), nightMonths: Array(12).fill(NaN) });
+    expect(c.seasons.summer.day).toBeNaN();
+    expect(c.seasons.summer.night).toBeNaN();
+    expect(c.months[6].day).toBeNaN();
   });
 });
 

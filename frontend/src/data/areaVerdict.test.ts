@@ -11,6 +11,8 @@ const steppe: Climate = {
   rainMonths: [35, 32, 33, 38, 50, 70, 70, 50, 45, 38, 40, 45],
   temp: 8.8,
   tempMonths: [-4, -3, 2, 10, 16, 20, 22, 21, 15, 9, 3, -2],
+  dayMonths: [-1, 0, 6, 15, 21, 25, 27, 26, 20, 14, 6, 1],
+  nightMonths: [-8, -7, -2, 5, 11, 15, 17, 16, 10, 4, 0, -5],
   hottest: 34,
   coldest: -21,
   recordHot: 40,
