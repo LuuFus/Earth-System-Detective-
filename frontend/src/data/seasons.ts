@@ -8,7 +8,7 @@
 
 import type { Climate, Osm } from './area';
 import { bearingDeg, nearestOnLines, type LatLon } from './areaPlaces';
-import { countryAt } from './geo';
+import { countryExact } from './geo';
 
 export const SEASON_FROM = '2021-01-01';
 export const SEASON_TO = '2025-12-31';
@@ -35,7 +35,7 @@ export type ClimateYear = {
   seasons: Record<SeasonId, SeasonStats>;
   /** January to December, each a mean over the years. */
   months: { rain: number; rainyDays: number; day: number; night: number }[];
-  /** Month indexes (0 = January) of the most and the least rain. */
+  /** Month indexes (0 = January) of the most and the least rain; NaN when no month has a rain value. */
   wettest: number;
   driest: number;
   /** Median date (MM-DD) of the last frost of spring and the first of autumn; null when it does not freeze. */
@@ -163,7 +163,7 @@ const argExtreme = (v: number[], sign: 1 | -1) => {
   v.forEach((x, i) => {
     if (Number.isFinite(x) && (best < 0 || sign * x > sign * v[best])) best = i;
   });
-  return best;
+  return best < 0 ? NaN : best;
 };
 
 export const climateYear = (d: Daily, southern: boolean): ClimateYear => {
@@ -210,8 +210,8 @@ export const climateYear = (d: Daily, southern: boolean): ClimateYear => {
 };
 
 /** The coarser fallback from NASA POWER monthly means: day and night are NaN when NASA gave no highs and lows, and the counts are unknown. */
-export const fromPower = (c: Climate): ClimateYear => {
-  const sm = seasonMonths(false);
+export const fromPower = (c: Climate, southern = false): ClimateYear => {
+  const sm = seasonMonths(southern);
   const seasons = Object.fromEntries(
     SEASONS.map((s) => {
       const day = mean(sm[s].map((m) => c.dayMonths?.[m] ?? NaN));
@@ -264,9 +264,9 @@ export const awayFromWater = (c: LatLon, water: LatLon, km = 50): LatLon[] => {
   });
 };
 
-/** The first of the points away from the water that is on land (the sea has no country); null when none is. */
+/** The first of the points away from the water that is on land (exactly inside a country, so a gulf does not count); null when none is. */
 export async function farPoint(c: LatLon, water: LatLon): Promise<LatLon | null> {
-  for (const p of awayFromWater(c, water)) if (await countryAt(p.lat, p.lon)) return p;
+  for (const p of awayFromWater(c, water)) if (await countryExact(p.lat, p.lon)) return p;
   return null;
 }
 

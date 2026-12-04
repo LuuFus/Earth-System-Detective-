@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Osm } from './area';
-import { awayFromWater, bigWaterNear, climateYear, fromPower, parseDaily, seasonDiff, type Daily } from './seasons';
+import { countryExact } from './geo';
+import { awayFromWater, bigWaterNear, climateCached, climateYear, dailyAt, farPoint, fromPower, parseDaily, seasonDiff, type Daily } from './seasons';
+
+vi.mock('./geo', () => ({ countryExact: vi.fn() }));
+afterEach(() => vi.unstubAllGlobals());
 import { distanceKm } from './nearby';
 
 /** Two years (2021 and 2022, 365 days each): -2 °C by day in winter, 25 in summer, rain only every 3rd summer day. */
@@ -163,5 +167,113 @@ describe('water and far points', () => {
     const w = bigWaterNear(osm({ coast: [], lakes: [{ name: 'Big', km2: 400, lat: 46.15, lon: 33 }] }), c);
     expect(w?.kind).toBe('lake');
     expect(w?.name).toBe('Big');
+  });
+});
+
+/** The archive's JSON for a Daily. */
+const asJson = (d: Daily) => ({
+  daily: { time: d.time, temperature_2m_max: d.tmax, temperature_2m_min: d.tmin, precipitation_sum: d.precip, snowfall_sum: d.snow },
+});
+const okFetch = (body: unknown) => vi.fn(async () => ({ ok: true, json: async () => body }));
+const memoryStorage = () => {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
+};
+const here = { lat: 50.45, lon: 30.52 };
+
+describe('wettest and driest', () => {
+  it('are NaN when no month has a rain value', () => {
+    const d = synthetic();
+    d.precip = d.precip.map(() => NaN);
+    const c = climateYear(d, false);
+    expect(c.wettest).toBeNaN();
+    expect(c.driest).toBeNaN();
+  });
+});
+
+describe('fromPower in the southern hemisphere', () => {
+  it('takes the seasons half a year later', () => {
+    const c = fromPower(
+      {
+        rain: 0, rainMonths: Array(12).fill(0), temp: 0, tempMonths: Array(12).fill(0),
+        dayMonths: [30, 30, 30, 20, 20, 10, 10, 10, 20, 20, 30, 30], nightMonths: Array(12).fill(0),
+        hottest: 0, coldest: 0, recordHot: 0, recordCold: 0, frostDays: 0, sun: 0, wind: 0, humidity: 0, growingMonths: 0,
+      },
+      true,
+    );
+    expect(c.seasons.winter.day).toBe(10);
+    expect(c.seasons.summer.day).toBe(30);
+  });
+});
+
+describe('dailyAt', () => {
+  it('gives null when the request fails or answers an error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    expect(await dailyAt(here)).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+    expect(await dailyAt(here)).toBeNull();
+  });
+});
+
+describe('climateCached', () => {
+  it('fetches, keeps the answer, and the next call reads it without fetching', async () => {
+    const store = memoryStorage();
+    const fetchMock = okFetch(asJson(synthetic()));
+    vi.stubGlobal('localStorage', store);
+    vi.stubGlobal('fetch', fetchMock);
+    const first = await climateCached(here);
+    expect(first?.seasons.summer.day).toBe(25);
+    expect([...store.m.keys()][0]).toMatch(/^esd-climate:50\.45,30\.52:2025-12-31$/);
+    const second = await climateCached(here);
+    expect(second?.seasons.summer.day).toBe(25);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('still fetches when storage throws on read and on write', async () => {
+    const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+    vi.stubGlobal('localStorage', broken);
+    vi.stubGlobal('fetch', okFetch(asJson(synthetic())));
+    expect((await climateCached(here))?.seasons.summer.day).toBe(25);
+  });
+
+  it('gives null when the fetch fails', async () => {
+    vi.stubGlobal('localStorage', memoryStorage());
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    expect(await climateCached(here)).toBeNull();
+  });
+
+  it('brings NaN back as NaN after a round trip through storage, and keeps a null frost date', async () => {
+    const store = memoryStorage();
+    vi.stubGlobal('localStorage', store);
+    const d = synthetic();
+    d.time.forEach((t, i) => {
+      if (t.slice(5, 7) >= '06' && t.slice(5, 7) <= '08') d.tmax[i] = NaN; // no summer highs
+    });
+    d.tmin = d.tmin.map(() => 5); // no frost
+    vi.stubGlobal('fetch', okFetch(asJson(d)));
+    await climateCached(here);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('must not fetch'); }));
+    const again = await climateCached(here);
+    expect(again?.seasons.summer.day).toBeNaN();
+    expect(again?.seasons.winter.day).toBe(-2);
+    expect(again?.lastFrost).toBeNull();
+  });
+});
+
+describe('farPoint', () => {
+  it('skips the points that are not on land and takes the first one that is', async () => {
+    const water = { lat: 45.9, lon: 33 };
+    const c = { lat: 46, lon: 33 };
+    const candidates = awayFromWater(c, water);
+    const exact = vi.mocked(countryExact);
+    exact.mockReset();
+    exact.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce({} as never);
+    expect(await farPoint(c, water)).toEqual(candidates[2]);
+  });
+
+  it('gives null when every point is water', async () => {
+    vi.mocked(countryExact).mockReset();
+    vi.mocked(countryExact).mockResolvedValue(null);
+    expect(await farPoint({ lat: 46, lon: 33 }, { lat: 45.9, lon: 33 })).toBeNull();
   });
 });
