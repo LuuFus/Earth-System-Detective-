@@ -43,7 +43,7 @@ export const soilPhotos: Partial<Record<string, Photo>> = {
   Leptosols: rockwurm('Leptosol.JPG', 'Профіль ґрунту: тонкий на камені (Leptosol)', 'Soil profile: Leptosol'),
   Regosols: rockwurm('Regosol.JPG', 'Профіль ґрунту: реґосоль', 'Soil profile: Regosol'),
   Solonetz: rockwurm('Haplic Solonetz.JPG', 'Профіль ґрунту: солонець (Haplic Solonetz)', 'Soil profile: Haplic Solonetz'),
-  Solonchaks: rockwurm('Sodic Solonchak.JPG', 'Солончак із сольовою кіркою, пустеля Турфан, Китай', 'A solonchak with a salt crust, Turpan desert, China'),
+  Solonchaks: rockwurm('Sodic Solonchak.JPG', 'Профіль ґрунту: солончак із сольовою кіркою зверху (Petrosalic Solonchak), пустеля Турфан, Китай', 'Soil profile: Petrosalic Solonchak with a salt crust on top, Turpan desert, China'),
   Gypsisols: rockwurm('Calcic Gypsisol.JPG', 'Профіль ґрунту: гіпсовий (Calcic Gypsisol)', 'Soil profile: Calcic Gypsisol'),
   Durisols: rockwurm('Durisol.JPG', 'Профіль ґрунту: дурисоль', 'Soil profile: Durisol'),
   Ferralsols: rockwurm('Ferralsol.JPG', 'Профіль ґрунту: фералітний (Ferralsol)', 'Soil profile: Ferralsol'),

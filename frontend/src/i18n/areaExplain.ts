@@ -35,7 +35,7 @@ export const SOIL_TRAITS: Record<string, SoilTraits> = {
   },
   Kastanozems: {
     plus: [p('Родючий і добре тримає поживні речовини', 'Fertile, holds nutrients well'), p('Легкий в обробітку', 'Easy to work')],
-    minus: [p('Мало дощів — потрібен полив', 'Little rain: needs irrigation'), p('Глибше може бути засолений', 'Can be salty deeper down')],
+    minus: [p('Мало дощів — потрібен полив', 'Little rain: needs irrigation'), p('Буває засолений глибше', 'Sometimes salty deeper down')],
     where: p('Сухі степи півдня України, Казахстан, Монголія', 'The dry steppes of southern Ukraine, Kazakhstan, Mongolia'),
   },
   Luvisols: {
@@ -83,7 +83,7 @@ export const SOIL_TRAITS: Record<string, SoilTraits> = {
   Stagnosols: {
     plus: [p('Добре ростуть трава, сіно й ліс', 'Grass, hay and forest do well')],
     minus: [p('Навесні перезволожений — пізня сівба, корінню бракує повітря', 'Waterlogged in spring: late sowing, roots short of air'), p('Підвали й фундаменти мокнуть — потрібен дренаж', 'Cellars and foundations get wet: drainage is needed')],
-    where: p('Рівнини з глинистим підґрунтям: Центральна й Західна Європа, Прикарпаття, Закарпаття', 'Flat land on clayey subsoil: Central and Western Europe, the Carpathian foothills'),
+    where: p('Рівнини з глинистим підґрунтям: Центральна й Західна Європа, Прикарпаття, Закарпаття', 'Flat land on clayey subsoil: Central and Western Europe, Prykarpattia and Zakarpattia in Ukraine'),
   },
   Lixisols: {
     plus: [p('З добривами — непогана земля в сухих тропіках', 'With fertiliser, decent land in the dry tropics')],
@@ -171,9 +171,9 @@ export const SOIL_TRAITS: Record<string, SoilTraits> = {
     where: p('Арктика й високогір’я: Сибір, північ Канади, Аляска, Гренландія', 'The Arctic and high mountains: Siberia, northern Canada, Alaska, Greenland'),
   },
   Technosols: {
-    plus: [p('Зазвичай у місті: дороги, вода й світло поруч', 'Usually in towns: roads, water and power are near')],
+    plus: [p('Часто вже вирівняний і ущільнений — після перевірки годиться під доріжки, двір і легкі споруди', 'Often already levelled and compacted: once checked, fine for paving, yards and light buildings')],
     minus: [p('Може містити будівельне сміття, золу чи забруднення — перевірте перед городом', 'May hold rubble, ash or pollution: test it before growing food'), p('Насип може осідати — перевірте основу перед будівництвом', 'Fill can settle: check the ground before building')],
-    where: p('Міста, промзони, шахти, звалища', 'Towns, industrial sites, mines, landfills'),
+    where: p('Міста, промзони, шахти, звалища — тож дороги, вода й світло зазвичай поруч', 'Towns, industrial sites, mines, landfills — so roads, water and power are usually near'),
   },
 };
 
