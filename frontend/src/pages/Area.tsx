@@ -16,7 +16,8 @@ import { cropsFor, farmVerdict, fertility, fireRisk, floodRisk, houseVerdict, so
 import { askGemini, GeminiError, getGeminiKey, setGeminiKey } from '../data/gemini';
 import { useMyCity, type City } from '../data/city';
 import { distanceKm } from '../data/nearby';
-import { bigWaterNear, climateCached, climateYear, dailyAt, farPoint, fromPower, KYIV_CLIMATE, type ClimateYear } from '../data/seasons';
+import { bigWaterNear, climateCached, climateYear, dailyAt, farPoint, fromPower, KYIV_CLIMATE, seaByProbe, type ClimateYear } from '../data/seasons';
+import { countryExact } from '../data/geo';
 import { soilType } from '../data/soil';
 import { wrbName, useAreaText } from '../i18n/area';
 import { useI18n } from '../i18n/I18n';
@@ -59,7 +60,8 @@ const SAME_PLACE_KM = 15;
  */
 function useSeasons(box: Box | null, osm: Osm | null | undefined, myCity: City | null) {
   const key = box ? boxText(box) : '';
-  const hasOsm = !!osm;
+  // What the map told about the coast: not yet, nothing (it failed), only places (the lines request failed), or everything.
+  const osmState = osm === undefined ? 'wait' : osm === null ? 'none' : osm.linesKnown ? 'lines' : 'places';
   const cityKey = `${key}|${myCity?.lat}|${myCity?.lon}`;
   const [mine, setMine] = useState<{ key: string; v: ClimateYear | null } | null>(null);
   const [far, setFar] = useState<{ key: string; v: { climate: ClimateYear; kind: 'sea' | 'lake'; name: string; km: number } | null } | null>(null);
@@ -79,26 +81,30 @@ function useSeasons(box: Box | null, osm: Osm | null | undefined, myCity: City |
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   useEffect(() => {
-    if (!box || !osm) return;
+    if (!box || osm === undefined) return;
     const c = centre(box);
-    const water = bigWaterNear(osm, c);
     let live = true;
     const done = (v: NonNullable<typeof far>['v']) => live && setFar({ key, v });
-    if (!water) done(null);
-    else
-      farPoint(c, water.at)
-        .then(async (p) => {
-          const d = p ? await dailyAt(p) : null;
-          return p && d ? { climate: climateYear(d, p.lat < 0), kind: water.kind, name: water.name, km: distanceKm(c.lat, c.lon, p.lat, p.lon) } : null;
-        })
-        .catch(() => null)
-        .then(done);
+    // Without the coast lines the sea is looked for by probing for water around the area.
+    const findWater = async () => (osm && bigWaterNear(osm, c)) || (!osm?.linesKnown ? await seaByProbe(c, async (p) => !!(await countryExact(p.lat, p.lon))) : null);
+    void findWater()
+      .catch(() => null)
+      .then((water) => {
+        if (!water) return done(null);
+        return farPoint(c, water.at)
+          .then(async (p) => {
+            const d = p ? await dailyAt(p) : null;
+            return p && d ? { climate: climateYear(d, p.lat < 0), kind: water.kind, name: water.name, km: distanceKm(c.lat, c.lon, p.lat, p.lon) } : null;
+          })
+          .catch(() => null)
+          .then(done);
+      });
     return () => {
       live = false;
     };
     // Looked up once the area's water is known, once per area.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, hasOsm]);
+  }, [key, osmState]);
   useEffect(() => {
     if (!box) return;
     let live = true;

@@ -123,13 +123,17 @@ export function MonthChart({ months, labels, nf }: { months: ClimateYear['months
   return (
     <figure className="area-chart area-chart--months">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
-        {tMin < 0 && <line x1={LEFT} x2={W - 4} y1={yT(0)} y2={yT(0)} className="area-chart__zero" />}
-        <text x={LEFT - 4} y={yT(tMax) + 4} className="area-chart__t area-chart__t--axis">
-          {nf(tMax)}°
-        </text>
-        <text x={LEFT - 4} y={yT(tMin) + 4} className="area-chart__t area-chart__t--axis">
-          {nf(tMin)}°
-        </text>
+        {temps.length > 0 && tMin < 0 && <line x1={LEFT} x2={W - 4} y1={yT(0)} y2={yT(0)} className="area-chart__zero" />}
+        {temps.length > 0 && (
+          <>
+            <text x={LEFT - 4} y={yT(tMax) + 4} className="area-chart__t area-chart__t--axis">
+              {nf(tMax)}°
+            </text>
+            <text x={LEFT - 4} y={yT(tMin) + 4} className="area-chart__t area-chart__t--axis">
+              {nf(tMin)}°
+            </text>
+          </>
+        )}
         {runs(months.map((m) => m.night), x, yT).map((p) => (
           <polyline key={`n${p}`} points={p} className="area-chart__night" />
         ))}

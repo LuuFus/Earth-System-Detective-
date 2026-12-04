@@ -264,6 +264,29 @@ export const awayFromWater = (c: LatLon, water: LatLon, km = 50): LatLon[] => {
   });
 };
 
+/** The point `km` from `c` along a bearing (degrees clockwise from north). */
+const along = (c: LatLon, bearing: number, km: number): LatLon => {
+  const rad = (bearing * Math.PI) / 180;
+  return { lat: c.lat + (km * Math.cos(rad)) / 111.32, lon: c.lon + (km * Math.sin(rad)) / (111.32 * Math.cos((c.lat * Math.PI) / 180)) };
+};
+
+/**
+ * The sea found without the map's coastline (which comes from a request that can fail): look in
+ * eight directions at 5 and 10 km, and if at least two of those points are water, the sea is
+ * about 10 km that way (the circular mean of the directions that found water). Null otherwise.
+ */
+export async function seaByProbe(c: LatLon, isLand: (p: LatLon) => Promise<boolean>): Promise<{ name: ''; at: LatLon; kind: 'sea' } | null> {
+  const wet: number[] = [];
+  for (let bearing = 0; bearing < 360; bearing += 45)
+    for (const km of [5, 10]) if (!(await isLand(along(c, bearing, km)))) wet.push(bearing);
+  if (wet.length < 2) return null;
+  const x = wet.reduce((sum, b) => sum + Math.sin((b * Math.PI) / 180), 0);
+  const y = wet.reduce((sum, b) => sum + Math.cos((b * Math.PI) / 180), 0);
+  // Opposite directions cancel out: then there is no one direction to name.
+  if (Math.hypot(x, y) < 1e-6) return null;
+  return { name: '', at: along(c, (Math.atan2(x, y) * 180) / Math.PI, 10), kind: 'sea' };
+}
+
 /** The first of the points away from the water that is on land (exactly inside a country, so a gulf does not count); null when none is. */
 export async function farPoint(c: LatLon, water: LatLon): Promise<LatLon | null> {
   for (const p of awayFromWater(c, water)) if (await countryExact(p.lat, p.lon)) return p;

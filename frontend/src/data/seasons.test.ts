@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Osm } from './area';
 import { countryExact } from './geo';
-import { awayFromWater, bigWaterNear, climateCached, climateYear, dailyAt, farPoint, fromPower, parseDaily, seasonDiff, type Daily } from './seasons';
+import { awayFromWater, bigWaterNear, climateCached, climateYear, dailyAt, farPoint, fromPower, parseDaily, seaByProbe, seasonDiff, type Daily } from './seasons';
 
 vi.mock('./geo', () => ({ countryExact: vi.fn() }));
 afterEach(() => vi.unstubAllGlobals());
@@ -275,5 +275,22 @@ describe('farPoint', () => {
     vi.mocked(countryExact).mockReset();
     vi.mocked(countryExact).mockResolvedValue(null);
     expect(await farPoint({ lat: 46, lon: 33 }, { lat: 45.9, lon: 33 })).toBeNull();
+  });
+});
+
+describe('seaByProbe', () => {
+  const c = { lat: 46.5, lon: 30.7 };
+  it('finds water to the south only', async () => {
+    const sea = await seaByProbe(c, async (p) => p.lat >= c.lat - 0.04);
+    expect(sea?.kind).toBe('sea');
+    expect(sea!.at.lat).toBeLessThan(c.lat);
+    expect(Math.abs(sea!.at.lon - c.lon)).toBeLessThan(0.05);
+  });
+  it('is null when only one probe is water', async () => {
+    let n = 0;
+    expect(await seaByProbe(c, async () => ++n !== 3)).toBeNull();
+  });
+  it('is null when everything is land', async () => {
+    expect(await seaByProbe(c, async () => true)).toBeNull();
   });
 });
