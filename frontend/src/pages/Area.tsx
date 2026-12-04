@@ -7,8 +7,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AreaMap } from '../components/AreaMap';
 import { TopBar } from '../components/TopBar';
-import { boxSize, boxText, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFacts, type AreaPart, type Box } from '../data/area';
-import { coveredKm, nearestOnLines, placesFrom, type LatLon } from '../data/areaPlaces';
+import { boxSize, boxText, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFacts, type AreaPart, type Box, type Place } from '../data/area';
+import { coveredKm, nearestOnLines, placesFrom, routeTo, settlementOutline, type LatLon, type Route } from '../data/areaPlaces';
 import { cropsFor, farmVerdict, fertility, fireRisk, floodRisk, houseVerdict, solarVerdict, terrain, type Level, type Risk, type Why } from '../data/areaVerdict';
 import { askGemini, GeminiError, getGeminiKey, setGeminiKey } from '../data/gemini';
 import { soilType } from '../data/soil';
@@ -42,6 +42,42 @@ function useArea(box: Box | null) {
 const LEVEL_CLASS: Record<Level, string> = { good: 'good', fair: 'fair', poor: 'poor', unknown: 'unknown' };
 const RISK_CLASS: Record<Risk, string> = { high: 'poor', medium: 'fair', low: 'good', none: 'good', unknown: 'unknown' };
 
+type Outline = Awaited<ReturnType<typeof settlementOutline>>;
+
+/**
+ * The road route to the nearest settlement and that settlement's borders, for the pin where it
+ * rests: looked up 600 ms after the pin stops, only once OpenStreetMap's places are in, and never
+ * holding anything else up. An answer is kept with the pin it was found for, so an old one is never
+ * shown (or let overwrite a newer one) after the pin moves.
+ */
+function useRouteAndOutline(ready: boolean, pin: LatLon, nearest: (Place & { km: number }) | null, boxKey: string) {
+  const key = `${boxKey}|${pin.lat}|${pin.lon}`;
+  const [route, setRoute] = useState<{ key: string; route: Route | null } | null>(null);
+  const [outline, setOutline] = useState<{ key: string; found: Outline | 'failed' } | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => {
+      const live = () => !ctrl.signal.aborted;
+      if (nearest && nearest.km > 0.5) void routeTo(pin, nearest, ctrl.signal).then((r) => live() && setRoute({ key, route: r }));
+      else setRoute({ key, route: null });
+      settlementOutline(pin, nearest)
+        .then((found) => live() && setOutline({ key, found }))
+        .catch(() => live() && setOutline({ key, found: 'failed' }));
+    }, 600);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+    // Looked up again when the pin or the nearest place changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, key, nearest?.name, nearest?.lat, nearest?.lon]);
+  return {
+    route: route?.key === key ? route : null,
+    outline: outline?.key === key ? outline : null,
+  };
+}
+
 export default function Area() {
   const [params] = useSearchParams();
   const box = useMemo(() => parseBox(params.get('b')), [params]);
@@ -61,6 +97,7 @@ export default function Area() {
   const pin = dragged?.key === boxKey ? dragged.p : box ? centre(box) : { lat: 0, lon: 0 };
   const osmPlaces = facts.osm?.placesAll;
   const fromPin = useMemo(() => placesFrom(osmPlaces ?? [], { lat: pin.lat, lon: pin.lon }), [osmPlaces, pin.lat, pin.lon]);
+  const lookup = useRouteAndOutline(osmPlaces !== undefined, pin, fromPin[0] ?? null, boxKey);
   useEffect(() => {
     document.title = `${title} · Earth System Detective`;
   }, [title]);
@@ -142,6 +179,30 @@ export default function Area() {
       ))}
     </ul>
   );
+  // The way by road to the nearest settlement and whether the pin is inside one (both load after the first screen).
+  const moved = dragged?.key === boxKey;
+  const nearest = fromPin[0] ?? null;
+  const routeLine = (() => {
+    if (!nearest || nearest.km <= 0.5) return null;
+    const from = t.fromWho(moved);
+    if (!lookup.route) return <p className="note">{t.routeLoading}</p>;
+    const r = lookup.route.route;
+    if (!r) return null;
+    return (
+      <p>
+        {r.source === 'straight'
+          ? t.routeStraight(from, nearest.name, nf(r.km, r.km < 10 ? 1 : 0))
+          : t.routeBy(from, nearest.name, nf(r.km, r.km < 10 ? 1 : 0), nf(r.minutes), nf(Math.round(r.walkKm * 1000)))}
+      </p>
+    );
+  })();
+  const outlineLine = (() => {
+    if (!lookup.outline) return <p className="note">{t.outlineLoading}</p>;
+    const o = lookup.outline.found;
+    if (o === 'failed') return <p className="note">{t.outlineFailed}</p>;
+    if (!o) return <p className="note">{t.outlineOutside(t.atPin(moved))}</p>;
+    return <p>{o.kind === 'admin' ? t.outlineIn(t.atPin(moved), o.name) : t.outlineBuilt(o.name)}</p>;
+  })();
   // Roads and power lines: the verdict's lines (from the middle) until the pin is moved, then from the pin.
   const km1 = (km: number) => nf(km, 1);
   const pinLines = (() => {
@@ -206,6 +267,8 @@ export default function Area() {
             placeLabel={(name, km) => t.placeLabel(name, nf(km, km < 10 ? 1 : 0))}
             moved={dragged?.key === boxKey}
             onReset={() => setDragged(null)}
+            route={lookup.route?.route ?? null}
+            outline={lookup.outline && lookup.outline.found && lookup.outline.found !== 'failed' ? lookup.outline.found.rings : null}
           />
           <p className="note">{t.mapNote}</p>
         </section>
@@ -352,6 +415,8 @@ export default function Area() {
                 ) : (
                   <p className="note">{t.noPlaces}</p>
                 )}
+                {routeLine}
+                {outlineLine}
                 {pinLines}
                 <p className="note">{dragged?.key === boxKey ? `${t.pinNoteMoved} ${t.placesNoteMoved}` : t.pinNote}</p>
                 {f.density !== undefined && f.density !== null && (
@@ -360,6 +425,7 @@ export default function Area() {
                   </p>
                 )}
                 <p className="note">{t.sources.osm}</p>
+                <p className="note">{t.sources.routes}</p>
               </>
             ))}
         </section>

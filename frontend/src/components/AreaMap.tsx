@@ -7,7 +7,7 @@ import maplibregl, { type Map as MlMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
 import type { Box } from '../data/area';
-import type { LatLon } from '../data/areaPlaces';
+import type { LatLon, Route } from '../data/areaPlaces';
 
 type MapPlace = { name: string; lat: number; lon: number; km: number };
 type Props = {
@@ -28,15 +28,18 @@ type Props = {
   /** Whether the pin was moved off the middle of the area (then "back to the middle" shows). */
   moved: boolean;
   onReset: () => void;
+  /** The way from the pin to the nearest settlement, and that settlement's borders (rings), when found. */
+  route: Route | null;
+  outline: LatLon[][] | null;
 };
 
-const outline = (b: Box) => ({
+const boxOutline = (b: Box) => ({
   type: 'Feature' as const,
   properties: {},
   geometry: { type: 'LineString' as const, coordinates: [[b.w, b.s], [b.e, b.s], [b.e, b.n], [b.w, b.n], [b.w, b.s]] },
 });
 
-export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, onPin, places, pinLabel, resetLabel, placeLabel, moved, onReset }: Props) {
+export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, onPin, places, pinLabel, resetLabel, placeLabel, moved, onReset, route, outline }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -65,7 +68,9 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, on
           s2: { type: 'raster', tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2023_3857/default/g/{z}/{y}/{x}.jpg'], tileSize: 256, maxzoom: 15 },
           esri: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19 },
           gsw: { type: 'raster', tiles: ['https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 13 },
-          area: { type: 'geojson', data: outline(box) },
+          route: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+          town: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+          area: { type: 'geojson', data: boxOutline(box) },
         },
         layers: [
           { id: 's2', type: 'raster', source: 's2' },
@@ -74,6 +79,12 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, on
           { id: 'gsw', type: 'raster', source: 'gsw', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.8 } },
           { id: 'area-halo', type: 'line', source: 'area', paint: { 'line-color': '#03060f', 'line-width': 5, 'line-opacity': 0.6 } },
           { id: 'area', type: 'line', source: 'area', paint: { 'line-color': '#ffd23f', 'line-width': 2.5 } },
+          { id: 'town-fill', type: 'fill', source: 'town', paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.14 } },
+          { id: 'town-line', type: 'line', source: 'town', paint: { 'line-color': '#ffffff', 'line-width': 2 } },
+          // A road route is solid; a straight line (no route found) is dashed.
+          { id: 'route-halo', type: 'line', source: 'route', paint: { 'line-color': '#03060f', 'line-width': 5, 'line-opacity': 0.6 } },
+          { id: 'route', type: 'line', source: 'route', filter: ['!', ['get', 'straight']], paint: { 'line-color': '#ffd23f', 'line-width': 3 } },
+          { id: 'route-straight', type: 'line', source: 'route', filter: ['get', 'straight'], paint: { 'line-color': '#ffd23f', 'line-width': 3, 'line-dasharray': [2, 2] } },
           { id: 'places-dot', type: 'circle', source: 'places', paint: { 'circle-radius': 4, 'circle-color': '#ffffff', 'circle-stroke-color': '#03060f', 'circle-stroke-width': 1.5 } },
           {
             id: 'places-label',
@@ -125,6 +136,24 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, on
     if (m.isStyleLoaded()) apply();
     else m.once('load', apply);
   }, [places, placeLabel, box.s, box.w, box.n, box.e]);
+
+  // The route and the settlement's borders (both arrive after the map, and change when the pin moves).
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const apply = () => {
+      (m.getSource('route') as maplibregl.GeoJSONSource | undefined)?.setData({
+        type: 'FeatureCollection',
+        features: route ? [{ type: 'Feature', properties: { straight: route.source === 'straight' }, geometry: { type: 'LineString', coordinates: route.line.map((p) => [p.lon, p.lat]) } }] : [],
+      });
+      (m.getSource('town') as maplibregl.GeoJSONSource | undefined)?.setData({
+        type: 'FeatureCollection',
+        features: (outline ?? []).map((ring) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring.map((p) => [p.lon, p.lat])] } })),
+      });
+    };
+    if (m.isStyleLoaded()) apply();
+    else m.once('load', apply);
+  }, [route, outline, box.s, box.w, box.n, box.e]);
 
   useEffect(() => {
     const m = map.current;

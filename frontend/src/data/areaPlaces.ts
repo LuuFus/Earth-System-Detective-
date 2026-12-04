@@ -3,6 +3,7 @@
 // line itself and not only to the points its geometry happens to have.
 
 import type { Box, Place } from './area';
+import { overpass } from './placeStats';
 
 export type LatLon = { lat: number; lon: number };
 export type Compass = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
@@ -60,3 +61,171 @@ export const coveredKm = (b: Box, padDeg: number, p: LatLon): number => {
   const kmLon = Math.min(p.lon - (b.w - padDeg), b.e + padDeg - p.lon) * KM * Math.cos(rad(p.lat));
   return Math.min(kmLat, kmLon);
 };
+
+// ---------- the way by road, and the settlement's borders ----------
+
+/** A way from the pin to a place: by road when a routing service found one, else a straight line. */
+export type Route = { km: number; minutes: number; walkKm: number; line: LatLon[]; source: 'osrm' | 'valhalla' | 'straight' };
+
+const distKm = (a: LatLon, b: LatLon) => {
+  const { x, y } = flat(a, b);
+  return Math.hypot(x, y);
+};
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** Reads an OSRM "route" answer; null when it holds no route. `from` is where the line starts. */
+export const parseOsrm = (json: unknown, from: LatLon): Route | null => {
+  if (!isRecord(json) || !Array.isArray(json.routes) || !isRecord(json.routes[0])) return null;
+  const r = json.routes[0];
+  const distance = num(r.distance);
+  const duration = num(r.duration);
+  const coords = isRecord(r.geometry) && Array.isArray(r.geometry.coordinates) ? (r.geometry.coordinates as unknown[]) : [];
+  if (distance === null || duration === null || coords.length < 2) return null;
+  const line = coords.map((c) => ({ lat: (c as number[])[1], lon: (c as number[])[0] }));
+  // The service snaps the pin to the nearest road: its own figure for that walk, else measured here.
+  const snap = Array.isArray(json.waypoints) && isRecord(json.waypoints[0]) ? num(json.waypoints[0].distance) : null;
+  return { km: distance / 1000, minutes: Math.round(duration / 60), walkKm: snap !== null ? snap / 1000 : distKm(from, line[0]), line: [from, ...line], source: 'osrm' };
+};
+
+/** Decodes an encoded polyline (Google's format; Valhalla uses 6 decimals, OSRM's default is 5). */
+export const decodePolyline = (s: string, precision: 5 | 6): LatLon[] => {
+  const factor = 10 ** precision;
+  const out: LatLon[] = [];
+  let i = 0;
+  let lat = 0;
+  let lon = 0;
+  // One signed number, packed five bits at a time.
+  const next = () => {
+    let result = 0;
+    let shift = 0;
+    let b: number;
+    do {
+      b = s.charCodeAt(i++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && i < s.length);
+    return result & 1 ? ~(result >> 1) : result >> 1;
+  };
+  while (i < s.length) {
+    lat += next();
+    lon += next();
+    out.push({ lat: lat / factor, lon: lon / factor });
+  }
+  return out;
+};
+
+/** Reads a Valhalla "route" answer; null when it holds no route. */
+export const parseValhalla = (json: unknown, from: LatLon): Route | null => {
+  if (!isRecord(json) || !isRecord(json.trip) || !isRecord(json.trip.summary)) return null;
+  const km = num(json.trip.summary.length);
+  const time = num(json.trip.summary.time);
+  const leg = Array.isArray(json.trip.legs) ? json.trip.legs[0] : null;
+  if (km === null || time === null || !isRecord(leg) || typeof leg.shape !== 'string') return null;
+  const line = decodePolyline(leg.shape, 6);
+  if (line.length < 2) return null;
+  return { km, minutes: Math.round(time / 60), walkKm: distKm(from, line[0]), line: [from, ...line], source: 'valhalla' };
+};
+
+/** The straight line between two points, for when no road route is found. */
+export const straightRoute = (from: LatLon, to: LatLon): Route => ({ km: distKm(from, to), minutes: 0, walkKm: 0, line: [from, to], source: 'straight' });
+
+const ROUTE_MS = 12_000;
+
+/** Fetches JSON with a time limit, also stopping when `signal` aborts; null on any failure. */
+const fetchJson = async (url: string, signal?: AbortSignal): Promise<unknown> => {
+  const ctrl = new AbortController();
+  const stop = () => ctrl.abort();
+  signal?.addEventListener('abort', stop);
+  const timer = window.setTimeout(stop, ROUTE_MS);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
+};
+
+/** The way by car from one point to another: OSRM, then Valhalla, else the straight line. */
+export async function routeTo(from: LatLon, to: LatLon, signal?: AbortSignal): Promise<Route> {
+  const osrm = `https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?overview=full&geometries=geojson`;
+  const viaOsrm = parseOsrm(await fetchJson(osrm, signal), from);
+  if (viaOsrm) return viaOsrm;
+  if (signal?.aborted) return straightRoute(from, to);
+  const query = JSON.stringify({ locations: [{ lat: from.lat, lon: from.lon }, { lat: to.lat, lon: to.lon }], costing: 'auto' });
+  const viaValhalla = parseValhalla(await fetchJson(`https://valhalla1.openstreetmap.de/route?json=${encodeURIComponent(query)}`, signal), from);
+  return viaValhalla ?? straightRoute(from, to);
+}
+
+const same = (a: LatLon, b: LatLon) => a.lat === b.lat && a.lon === b.lon;
+
+/** Joins boundary ways end to end into closed rings (a way may run either direction); open leftovers are dropped. */
+export const ringsFromWays = (ways: LatLon[][]): LatLon[][] => {
+  const left = ways.filter((w) => w.length > 1);
+  const rings: LatLon[][] = [];
+  while (left.length) {
+    const ring = [...left.shift()!];
+    let grew = true;
+    while (grew && !same(ring[0], ring[ring.length - 1])) {
+      grew = false;
+      const end = ring[ring.length - 1];
+      const i = left.findIndex((w) => same(w[0], end) || same(w[w.length - 1], end));
+      if (i >= 0) {
+        const [w] = left.splice(i, 1);
+        ring.push(...(same(w[0], end) ? w : [...w].reverse()).slice(1));
+        grew = true;
+      }
+    }
+    if (ring.length > 3 && same(ring[0], ring[ring.length - 1])) rings.push(ring);
+  }
+  return rings;
+};
+
+type OverpassGeom = { lat: number; lon: number }[];
+type OverpassEl = {
+  type: string;
+  tags?: Record<string, string>;
+  geometry?: OverpassGeom;
+  members?: { type: string; role: string; geometry?: OverpassGeom }[];
+};
+
+/** The outer boundary ways of an Overpass element: a closed way is its own, a relation has outer members. */
+const outerWays = (el: OverpassEl): LatLon[][] =>
+  el.type === 'relation'
+    ? (el.members ?? []).filter((m) => m.type === 'way' && m.role !== 'inner' && m.geometry).map((m) => m.geometry as LatLon[])
+    : el.geometry
+      ? [el.geometry]
+      : [];
+
+/**
+ * The borders of the settlement the pin is in (an administrative area of level 8 to 10, or an area
+ * tagged as a settlement), else the built-up land around the nearest place. Null when OpenStreetMap
+ * answered and has none; throws when Overpass could not be reached, so "outside settlements" is never
+ * claimed without an answer.
+ */
+export async function settlementOutline(
+  pin: LatLon,
+  place: (Place & { km: number }) | null,
+): Promise<{ name: string; rings: LatLon[][]; kind: 'admin' | 'residential' } | null> {
+  const at = `${pin.lat.toFixed(5)},${pin.lon.toFixed(5)}`;
+  const isIn = await overpass<{ elements?: OverpassEl[] }>(
+    `[out:json][timeout:25];is_in(${at})->.a;(rel(pivot.a)["boundary"="administrative"]["admin_level"~"^(8|9|10)$"];rel(pivot.a)["place"~"^(city|town|village|hamlet)$"];way(pivot.a)["place"~"^(city|town|village|hamlet)$"];);out geom;`,
+  );
+  if (!isIn) throw new Error('Overpass unavailable');
+  // The most local area (the highest admin level), preferring the one that is the nearest place itself.
+  const found = (isIn.elements ?? [])
+    .map((el) => ({ el, name: el.tags?.name ?? el.tags?.['name:uk'] ?? '', rings: ringsFromWays(outerWays(el)) }))
+    .filter((c) => c.name && c.rings.length)
+    .sort((a, z) => Number(z.name === place?.name) - Number(a.name === place?.name) || Number(z.el.tags?.admin_level ?? 0) - Number(a.el.tags?.admin_level ?? 0))[0];
+  if (found) return { name: found.name, rings: found.rings, kind: 'admin' };
+  if (!place) return null;
+  const built = await overpass<{ elements?: OverpassEl[] }>(
+    `[out:json][timeout:25];way["landuse"="residential"](around:1500,${place.lat.toFixed(5)},${place.lon.toFixed(5)});out geom;`,
+  );
+  if (!built) throw new Error('Overpass unavailable');
+  const rings = ringsFromWays((built.elements ?? []).flatMap(outerWays));
+  return rings.length ? { name: place.name, rings, kind: 'residential' } : null;
+}
