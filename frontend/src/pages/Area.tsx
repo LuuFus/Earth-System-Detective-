@@ -6,8 +6,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AreaMap } from '../components/AreaMap';
+import { FireList } from '../components/area/FireList';
 import { TopBar } from '../components/TopBar';
 import { boxSize, boxText, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFacts, type AreaPart, type Box, type Place } from '../data/area';
+import { firmsEvents, mergeFires } from '../data/areaFires';
 import { coveredKm, nearestOnLines, placesFrom, routeTo, settlementOutline, type LatLon, type Route } from '../data/areaPlaces';
 import { cropsFor, farmVerdict, fertility, fireRisk, floodRisk, houseVerdict, solarVerdict, terrain, type Level, type Risk, type Why } from '../data/areaVerdict';
 import { askGemini, GeminiError, getGeminiKey, setGeminiKey } from '../data/gemini';
@@ -100,6 +102,18 @@ export default function Area() {
   // The nearest place on the area or within 1.5 km of the pin: the one outlined when no settlement contains the pin.
   const nearPin = useMemo(() => fromPin.find((p) => p.inside || p.km <= 1.5) ?? null, [fromPin]);
   const lookup = useRouteAndOutline(osmPlaces !== undefined, pin, fromPin[0] ?? null, nearPin, boxKey);
+  // Every fire of the area (burnt areas from EFFIS and the FIRMS events), once both sources have answered.
+  const effis = facts.effis;
+  const firmsDays = facts.fires?.days;
+  const allFires = useMemo(() => (effis === undefined || facts.fires === undefined ? null : mergeFires(effis?.fires ?? [], firmsEvents(firmsDays ?? []))), [effis, facts.fires, firmsDays]);
+  const burns = useMemo(() => (allFires ?? []).filter((f) => f.outline).map((f) => ({ id: f.id, year: Number(f.start.slice(0, 4)), rings: f.outline! })), [allFires]);
+  const [focus, setFocus] = useState<{ tick: number; points: LatLon[] } | null>(null);
+  const showFire = (id: string) => {
+    const f = allFires?.find((x) => x.id === id);
+    if (!f) return;
+    setFocus((cur) => ({ tick: (cur?.tick ?? 0) + 1, points: f.outline ? f.outline.flat() : [{ lat: f.lat, lon: f.lon }] }));
+    document.getElementById('area-map')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
   useEffect(() => {
     document.title = `${title} · Earth System Detective`;
   }, [title]);
@@ -274,6 +288,9 @@ export default function Area() {
             onReset={() => setDragged(null)}
             route={lookup.route?.route ?? null}
             outline={lookup.outline && lookup.outline.found && lookup.outline.found !== 'failed' ? lookup.outline.found.rings : null}
+            burns={burns}
+            burnsLabel={t.mapBurns}
+            focus={focus}
           />
           <p className="note">{t.mapNote}</p>
         </section>
@@ -401,6 +418,18 @@ export default function Area() {
           {badge(RISK_CLASS[fire.risk], t.fire[fire.risk])}
           {wait('fires') ?? reasons(fire.why)}
           <p className="note">{t.sources.fires}</p>
+          <h3 className="area-h3">{t.fires.title}</h3>
+          {allFires === null ? (
+            <p className="note area-wait">{t.loading}</p>
+          ) : (
+            <>
+              {effis === null && <p className="note note--warn">{t.fires.effisDown}</p>}
+              {effis && effis.missing.length > 0 && <p className="note note--warn">{t.fires.effisMissing}</p>}
+              {effis?.truncated && <p className="note note--warn">{t.fires.effisTruncated}</p>}
+              {allFires.length ? <FireList fires={allFires} places={osmPlaces ?? []} onShow={showFire} /> : <p className="note">{t.fires.none}</p>}
+              <p className="note">{t.fires.note}</p>
+            </>
+          )}
         </section>
 
         <section id="area-people" className="area-sec" aria-labelledby="area-people-h">

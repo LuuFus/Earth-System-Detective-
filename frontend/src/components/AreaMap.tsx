@@ -31,6 +31,10 @@ type Props = {
   /** The way from the pin to the nearest settlement, and that settlement's borders (rings), when found. */
   route: Route | null;
   outline: LatLon[][] | null;
+  /** Burnt areas to outline with their year, a legend label to switch them, and a request to fit the map to some points (`tick` makes a repeat count). */
+  burns: { id: string; year: number; rings: LatLon[][] }[];
+  burnsLabel: string;
+  focus: { tick: number; points: LatLon[] } | null;
 };
 
 const boxOutline = (b: Box) => ({
@@ -39,7 +43,7 @@ const boxOutline = (b: Box) => ({
   geometry: { type: 'LineString' as const, coordinates: [[b.w, b.s], [b.e, b.s], [b.e, b.n], [b.w, b.n], [b.w, b.s]] },
 });
 
-export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, onPin, places, pinLabel, resetLabel, placeLabel, moved, onReset, route, outline }: Props) {
+export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, onPin, places, pinLabel, resetLabel, placeLabel, moved, onReset, route, outline, burns, burnsLabel, focus }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -47,6 +51,7 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, on
   const latest = useRef({ pin, onPin });
   latest.current = { pin, onPin };
   const [water, setWater] = useState(false);
+  const [showBurns, setShowBurns] = useState(true);
   const bounds: [[number, number], [number, number]] = [
     [box.w, box.s],
     [box.e, box.n],
@@ -69,6 +74,7 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, on
           esri: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19 },
           gsw: { type: 'raster', tiles: ['https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 13 },
           route: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+          burns: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
           town: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
           area: { type: 'geojson', data: boxOutline(box) },
         },
@@ -79,6 +85,16 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, on
           { id: 'gsw', type: 'raster', source: 'gsw', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.8 } },
           { id: 'area-halo', type: 'line', source: 'area', paint: { 'line-color': '#03060f', 'line-width': 5, 'line-opacity': 0.6 } },
           { id: 'area', type: 'line', source: 'area', paint: { 'line-color': '#ffd23f', 'line-width': 2.5 } },
+          // Burnt areas (EFFIS) in orange, each with its year.
+          { id: 'burns-halo', type: 'line', source: 'burns', paint: { 'line-color': '#03060f', 'line-width': 4.5, 'line-opacity': 0.6 } },
+          { id: 'burns', type: 'line', source: 'burns', paint: { 'line-color': '#ff7a2f', 'line-width': 2.5 } },
+          {
+            id: 'burns-year',
+            type: 'symbol',
+            source: 'burns',
+            layout: { 'text-field': ['get', 'year'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-optional': true },
+            paint: { 'text-color': '#ff7a2f', 'text-halo-color': '#03060f', 'text-halo-width': 1.6 },
+          },
           { id: 'town-fill', type: 'fill', source: 'town', paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.14 } },
           { id: 'town-line', type: 'line', source: 'town', paint: { 'line-color': '#ffffff', 'line-width': 2 } },
           // A road route is solid; a straight line (no route found) is dashed.
@@ -155,6 +171,34 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, on
     else m.once('load', apply);
   }, [route, outline, box.s, box.w, box.n, box.e]);
 
+  // The burnt areas, and whether they show.
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const apply = () => {
+      (m.getSource('burns') as maplibregl.GeoJSONSource | undefined)?.setData({
+        type: 'FeatureCollection',
+        features: burns.flatMap((b) =>
+          b.rings.map((ring) => ({ type: 'Feature' as const, properties: { year: String(b.year) }, geometry: { type: 'Polygon' as const, coordinates: [[...ring, ring[0]].map((p) => [p.lon, p.lat])] } })),
+        ),
+      });
+      for (const id of ['burns-halo', 'burns', 'burns-year']) m.setLayoutProperty(id, 'visibility', showBurns ? 'visible' : 'none');
+    };
+    if (m.isStyleLoaded()) apply();
+    else m.once('load', apply);
+  }, [burns, showBurns, box.s, box.w, box.n, box.e]);
+
+  // "Show on the picture": fit the map to a burn (or a fire's place).
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !focus || !focus.points.length) return;
+    const b = new maplibregl.LngLatBounds();
+    for (const p of focus.points) b.extend([p.lon, p.lat]);
+    m.fitBounds(b, { padding: 60, maxZoom: 15 });
+    // Only a new request (its tick) moves the map.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.tick]);
+
   useEffect(() => {
     const m = map.current;
     if (!m) return;
@@ -169,6 +213,9 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, on
       <div className="area-map__tools">
         <button type="button" className="chip-btn" aria-pressed={water} onClick={() => setWater((w) => !w)}>
           {waterLabel}
+        </button>
+        <button type="button" className="chip-btn" aria-pressed={showBurns} onClick={() => setShowBurns((v) => !v)}>
+          {burnsLabel}
         </button>
         <button type="button" className="chip-btn" onClick={() => map.current?.fitBounds(bounds, { padding: 40 })}>
           {fitLabel}
