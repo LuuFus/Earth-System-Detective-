@@ -8370,6 +8370,11 @@ a.chip-btn {
   position: absolute;
   top: var(--space-3);
   left: var(--space-3);
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+.area-map__buttons {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -8381,6 +8386,70 @@ a.chip-btn {
 .area-map__tools .chip-btn[aria-pressed='true'] {
   background: #2b6bd8;
   color: #fff;
+}
+.area-map__view {
+  position: relative;
+}
+/* The flood zone's legend, over the picture under the buttons. */
+.area-map__legend {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  list-style: none;
+  border-radius: var(--r-xs);
+  background: color-mix(in oklab, var(--color-void) 78%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--text-1);
+  font-size: var(--fs-xs);
+  pointer-events: none;
+}
+.area-map__legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.area-map__legend .area-map__legend-source {
+  color: var(--text-3);
+}
+/* The same colours as the painted tiles (data/floodZone.ts). */
+.area-map__swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+.area-map__swatch--always {
+  background: rgba(31, 78, 156, 0.8);
+}
+.area-map__swatch--sometimes {
+  background: rgba(94, 200, 242, 0.7);
+}
+.area-map__swatch--flood {
+  background: rgba(40, 110, 255, 0.55);
+}
+/* The "+N m" slider under the picture, or why there is none. */
+.area-map__flood {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+.area-map__flood .note {
+  margin: 0;
+}
+.area-map__rise {
+  display: grid;
+  gap: var(--space-2);
+}
+.area-map__rise span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+.area-map__rise input {
+  width: min(100%, 420px);
+  accent-color: #2b6bd8;
 }
 .area-sec {
   display: grid;

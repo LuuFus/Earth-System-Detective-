@@ -13,6 +13,7 @@ import { boxSize, boxText, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFac
 import { firmsEvents, mergeFires } from '../data/areaFires';
 import { coveredKm, nearestOnLines, placesFrom, routeTo, settlementOutline, type LatLon, type Route } from '../data/areaPlaces';
 import { cropsFor, farmVerdict, fertility, fireRisk, floodRisk, houseVerdict, solarVerdict, terrain, type Level, type Risk, type Why } from '../data/areaVerdict';
+import { bedHeights, type Bed } from '../data/floodZone';
 import { askGemini, GeminiError, getGeminiKey, setGeminiKey } from '../data/gemini';
 import { useMyCity, type City } from '../data/city';
 import { distanceKm } from '../data/nearby';
@@ -128,6 +129,40 @@ function useSeasons(box: Box | null, osm: Osm | null | undefined, myCity: City |
   };
 }
 
+/** A river this close to the area (km) gets the "+N m" slider; a farther one does not flood it. */
+const RIVER_NEAR_KM = 10;
+
+type RiverBed = { state: 'wait' | 'unchecked' | 'noRiver' | 'failed'; bed: null } | { state: 'ok'; bed: Bed[] };
+
+/**
+ * The river's level along its bed, for the "+N m" slider: read from the height tiles the slider
+ * paints with, once OpenStreetMap has found a river within 10 km. Rivers that could not be checked
+ * (the request for them failed) are said to be unchecked, never absent. The answer is kept with the
+ * bed points it was read for, so an old area's river is never painted on a new one.
+ */
+function useRiverBed(osm: Osm | null | undefined): RiverBed {
+  const river = osm?.linesKnown && osm.river && osm.river.km <= RIVER_NEAR_KM ? osm.river : null;
+  const key = river ? river.points.map((p) => `${p.lat},${p.lon}`).join(';') : '';
+  const [read, setRead] = useState<{ key: string; bed: Bed[] | null } | null>(null);
+  useEffect(() => {
+    if (!river) return;
+    let live = true;
+    void bedHeights(river.points)
+      .catch(() => null)
+      .then((bed) => live && setRead({ key, bed }));
+    return () => {
+      live = false;
+    };
+    // One read per river bed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (osm === undefined) return { state: 'wait', bed: null };
+  if (!osm?.linesKnown) return { state: 'unchecked', bed: null };
+  if (!river) return { state: 'noRiver', bed: null };
+  if (read?.key !== key) return { state: 'wait', bed: null };
+  return read.bed ? { state: 'ok', bed: read.bed } : { state: 'failed', bed: null };
+}
+
 const LEVEL_CLASS: Record<Level, string> = { good: 'good', fair: 'fair', poor: 'poor', unknown: 'unknown' };
 const RISK_CLASS: Record<Risk, string> = { high: 'poor', medium: 'fair', low: 'good', none: 'good', unknown: 'unknown' };
 
@@ -178,6 +213,7 @@ export default function Area() {
   const { facts, wrb } = useArea(box && !tooBig ? box : null);
   const [myCity] = useMyCity();
   const seasons = useSeasons(box && !tooBig ? box : null, facts.osm, myCity);
+  const riverBed = useRiverBed(facts.osm);
   const place = facts.osm?.places[0] ?? null;
   const country = facts.country ? facts.country[lang] : null;
   // The nearest settlement in OpenStreetMap, or else the nearest town of the site's own list.
@@ -363,7 +399,10 @@ export default function Area() {
           </h2>
           <AreaMap
             box={box}
-            waterLabel={t.mapWater}
+            zoneText={t.mapZone}
+            floodBed={riverBed.bed}
+            riseLabel={(m) => t.rise.label(nf(m))}
+            floodNote={t.rise[riverBed.state === 'ok' ? 'note' : riverBed.state]}
             fitLabel={t.mapFit}
             attribution={t.attribution}
             label={t.mapTitle}

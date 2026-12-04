@@ -630,7 +630,7 @@ const uk = {
   terrainTitle: 'Рельєф',
   waterTitle: 'Вода, повені й дамби',
   flood: { high: 'Високий ризик затоплення', medium: 'Можливе затоплення', low: 'Малий ризик затоплення', none: 'Затоплення малоймовірне', unknown: 'Ризик затоплення невідомий' } as Record<Risk, string>,
-  waterMapNote: 'Синім на знімку можна показати, де бувала вода з 1984 по 2021 рік (кнопка «Вода» на мапі).',
+  waterMapNote: 'Де саме доходила вода, видно на знімку вгорі: кнопка «Зона повеней» фарбує місця, які супутники бачили під водою з 1984 по 2021 рік, а повзунок під знімком (коли поруч є річка) показує, що залило б, якби вода в ній піднялася на кілька метрів.',
   climateTitle: 'Клімат',
   climateText: (rain: string, temp: string, months: number, frost: string, hot: string, cold: string, recHot: string, recCold: string) =>
     `За рік випадає ${rain} мм опадів. Середня температура ${temp} °C; ${months} міс. на рік середня температура 5 °C і вище — тоді ростуть рослини. Морозних днів — ${frost} на рік. Звичайного року найспекотніший день сягає ${hot} °C, а найхолодніша ніч — ${cold} °C (рекорди 2001–2025: ${recHot} і ${recCold} °C).`,
@@ -714,10 +714,24 @@ const uk = {
   borderKm: (km: number) => `До кордону з Росією ${km} км.`,
   mapTitle: 'Знімок ділянки',
   mapNote: 'Безхмарний знімок Sentinel-2 (10 м); при сильному наближенні — детальний знімок Esri (до ~0,5 м: видно будинки й дерева). Знімки зроблено в різні роки.',
-  mapWater: 'Вода 1984–2021',
+  mapZone: {
+    button: 'Зона повеней',
+    always: 'Вода майже завжди',
+    sometimes: 'Вода бувала (повені, розливи)',
+    source: '1984–2021, JRC',
+  },
+  rise: {
+    label: (m: string) => `Вода піднялась на ${m} м над річкою`,
+    note: 'Орієнтовно: висоти з точністю кілька метрів; це не прогноз повені',
+    noRiver: 'Річки ближче 10 км немає — повзунок не потрібен',
+    unchecked: 'Річки не перевірено — сервери OpenStreetMap не відповіли',
+    wait: 'Шукаю річку поруч і її рівень…',
+    failed: 'Рівень річки прочитати не вдалося, тому повзунка немає',
+  },
   mapFit: 'Уся ділянка',
   mapBurns: 'Згарища',
-  attribution: 'Sentinel-2 cloudless 2023 © EOX (CC BY-NC-SA 4.0), Copernicus Sentinel; World Imagery © Esri, Maxar, Earthstar Geographics; Global Surface Water © EC JRC/Google',
+  attribution:
+    'Sentinel-2 cloudless 2023 © EOX (CC BY-NC-SA 4.0), Copernicus Sentinel; World Imagery © Esri, Maxar, Earthstar Geographics; Global Surface Water © EC JRC/Google; Terrain Tiles: Mapzen, AWS Open Data (SRTM, GMTED2010, ETOPO1 and others)',
   method:
     'Як це зроблено: висоти — сітка 9 × 9 точок; ґрунт — середнє клітинок по 5 км; клімат — точка в центрі ділянки; пожежі — один день на тиждень за два роки (супутник NOAA-20); населені пункти, річки, дамби й дороги — OpenStreetMap у межах 35 км; ризик прориву дамби — грубе порівняння висот, не гідрологічна модель.',
   askTitle: 'Спитати про ділянку (ШІ)',
@@ -823,7 +837,7 @@ const enWords: Words = {
   terrainTitle: 'Relief',
   waterTitle: 'Water, floods and dams',
   flood: { high: 'A high risk of flooding', medium: 'Flooding is possible', low: 'A small risk of flooding', none: 'Flooding is unlikely', unknown: 'Flood risk unknown' },
-  waterMapNote: 'The map can show in blue where water was seen from 1984 to 2021 (the "Water" button on the map).',
+  waterMapNote: 'To see where exactly the water came: on the picture above, the "Flood zone" button paints the places satellites saw under water from 1984 to 2021, and the slider under the picture (when a river is near) shows what would flood if its water rose a few metres.',
   climateTitle: 'Climate',
   climateText: (rain, temp, months, frost, hot, cold, recHot, recCold) =>
     `${rain} mm of rain and snow a year. A mean temperature of ${temp} °C; for ${months} months a year the mean is 5 °C or more — when plants grow. ${frost} frosty days a year. In a usual year the hottest day reaches ${hot} °C and the coldest night ${cold} °C (records of 2001–2025: ${recHot} and ${recCold} °C).`,
@@ -907,7 +921,20 @@ const enWords: Words = {
   borderKm: (km) => `The border with Russia is ${km} km away.`,
   mapTitle: 'The area from space',
   mapNote: 'A cloud-free Sentinel-2 picture (10 m); close up, a detailed Esri picture (to ~0.5 m: houses and trees show). The pictures are from different years.',
-  mapWater: 'Water 1984–2021',
+  mapZone: {
+    button: 'Flood zone',
+    always: 'Water nearly always',
+    sometimes: 'Water at times (floods, spills)',
+    source: '1984–2021, JRC',
+  },
+  rise: {
+    label: (m) => `Water risen ${m} m above the river`,
+    note: 'Rough: the heights are accurate to a few metres; this is not a flood forecast',
+    noRiver: 'No river within 10 km — the slider is not needed',
+    unchecked: 'Rivers not checked — the OpenStreetMap servers did not answer',
+    wait: 'Looking for a river nearby and its level…',
+    failed: 'The river’s level could not be read, so there is no slider',
+  },
   mapFit: 'Whole area',
   mapBurns: 'Burnt areas',
   method:
