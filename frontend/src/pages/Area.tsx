@@ -311,6 +311,20 @@ export default function Area() {
     stat('sun', 'climate', f.climate ? `${nf(f.climate.sun, 1)} ${t.units.kwh}` : null, t.stats.sun, t.sources.climate),
   ];
 
+  // What the page adds after the first screen, as lines for Gemini; whatever is missing or NaN is left out.
+  const num = (n: number | undefined, digits = 0) => (n !== undefined && Number.isFinite(n) ? nf(n, digits) : null);
+  const seasonLines = seasons.mine
+    ? (['winter', 'spring', 'summer', 'autumn'] as const).map((id) => {
+        const x = seasons.mine!.seasons[id];
+        const v = x ? [num(x.day, 1), num(x.night, 1), num(x.rain), num(x.rainyDays)] : [];
+        return v.some(Boolean) ? t.factsSeason(t.seasons.names[id], v[0], v[1], v[2], v[3]) : '';
+      })
+    : [];
+  const fireLines = (allFires ?? []).slice(0, 10).map((x) => t.factsFire(x.start, x.end, x.ha !== null ? num(x.ha) : null));
+  const routeData = lookup.route?.route;
+  const routeFact = routeData && routeData.source !== 'straight' && fromPin[0] ? t.factsRoute(nf(routeData.km, 1), routeData.minutes, fromPin[0].name) : '';
+  const outlineFact = lookup.outline && lookup.outline.found !== 'failed' && lookup.outline.found ? t.factsOutline(lookup.outline.found.name) : '';
+
   // Everything the page says, as text: what Gemini is told.
   const factsText = [
     `${title}. ${sizeText}${country ? `, ${country}` : ''}. ${box.s.toFixed(4)}..${box.n.toFixed(4)} N, ${box.w.toFixed(4)}..${box.e.toFixed(4)} E.`,
@@ -326,6 +340,10 @@ export default function Area() {
     `${t.farm} ${t.levels.farm[farm.level]}. ${farm.why.map(why).join(' ')}`,
     `${t.crops}: ${crops.map((c) => `${t.cropNames[c.id]}${c.water ? ` ${t.water}` : ''}`).join(', ')}`,
     `${t.solar} ${t.levels.solar[solar.level]}. ${solar.why.map(why).join(' ')}`,
+    ...seasonLines,
+    fireLines.length ? `${t.factsFires}: ${fireLines.join('; ')}` : '',
+    routeFact,
+    outlineFact,
   ]
     .filter(Boolean)
     .join('\n');

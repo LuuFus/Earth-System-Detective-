@@ -746,8 +746,14 @@ const uk = {
   mapBurns: 'Згарища',
   attribution:
     'Sentinel-2 cloudless 2023 © EOX (CC BY-NC-SA 4.0), Copernicus Sentinel; World Imagery © Esri, Maxar, Earthstar Geographics; Global Surface Water © EC JRC/Google; Terrain Tiles: Mapzen, AWS Open Data (SRTM, GMTED2010, ETOPO1 and others)',
+  factsSeason: (name: string, day: string | null, night: string | null, rain: string | null, rainy: string | null) =>
+    `${name} (ERA5, 2021–2025): ${[day && `удень ${day} °C`, night && `вночі ${night} °C`, rain && `дощу ${rain} мм`, rainy && `дощових днів ${rainy}`].filter(Boolean).join(', ')}.`,
+  factsFire: (start: string, end: string, ha: string | null) => `${start === end ? start : `${start} — ${end}`}${ha ? `, ${ha} га` : ', площа невідома'}`,
+  factsFires: 'Пожежі ділянки (дати й площі; причину не вказано)',
+  factsRoute: (km: string, minutes: number, name: string) => `Дорогою від центру ділянки до ${name}: ${km} км, ~${minutes} хв автом.`,
+  factsOutline: (name: string) => `Межі населеного пункту: ${name}.`,
   method:
-    'Як це зроблено: висоти — сітка 9 × 9 точок; ґрунт — середнє клітинок по 5 км; клімат — точка в центрі ділянки; пожежі — один день на тиждень за два роки (супутник NOAA-20); населені пункти, річки, дамби й дороги — OpenStreetMap у межах 35 км; ризик прориву дамби — грубе порівняння висот, не гідрологічна модель.',
+    'Як це зроблено: висоти — сітка 9 × 9 точок, а картинка висоти й повзунок води — плитки рельєфу AWS Terrain Tiles; ґрунт — середнє клітинок по 5 км; клімат — точка в центрі ділянки, а пори року — щоденна погода ERA5 за 2021–2025 роки (Open-Meteo); пожежі — вигорілі площі EFFIS (Copernicus) і один день на тиждень за два роки (супутник NOAA-20); населені пункти, річки, дамби й дороги — OpenStreetMap у межах 35 км, дорога до населеного пункту — OSRM або Valhalla; ризик прориву дамби — грубе порівняння висот, не гідрологічна модель.',
   askTitle: 'Спитати про ділянку (ШІ)',
   askNote: 'Поставте будь-яке запитання — відповість Google Gemini, спираючись лише на дані цього звіту. ШІ може помилятися: важливе перевіряйте.',
   keyLabel: 'Ваш ключ Gemini API',
@@ -965,8 +971,14 @@ const enWords: Words = {
   },
   mapFit: 'Whole area',
   mapBurns: 'Burnt areas',
+  factsSeason: (name, day, night, rain, rainy) =>
+    `${name} (ERA5, 2021–2025): ${[day && `day ${day} °C`, night && `night ${night} °C`, rain && `rain ${rain} mm`, rainy && `rainy days ${rainy}`].filter(Boolean).join(', ')}.`,
+  factsFire: (start, end, ha) => `${start === end ? start : `${start} to ${end}`}${ha ? `, ${ha} ha` : ', area unknown'}`,
+  factsFires: 'Fires of the area (dates and areas; no cause given)',
+  factsRoute: (km, minutes, name) => `By road from the middle of the area to ${name}: ${km} km, about ${minutes} min by car.`,
+  factsOutline: (name) => `Settlement outline: ${name}.`,
   method:
-    'How it is done: heights on a 9 × 9 grid; soil as the mean of 5 km cells; climate at the middle of the area; fires one day a week for two years (the NOAA-20 satellite); settlements, rivers, dams and roads from OpenStreetMap within 35 km; the dam-break risk is a rough comparison of heights, not a hydrological model.',
+    'How it is done: heights on a 9 × 9 grid, and the height picture and the water slider use AWS Terrain Tiles; soil as the mean of 5 km cells; climate at the middle of the area, and the seasons from ERA5 daily weather for 2021–2025 (Open-Meteo); fires from EFFIS burnt areas (Copernicus) and one day a week for two years (the NOAA-20 satellite); settlements, rivers, dams and roads from OpenStreetMap within 35 km, the road to a settlement from OSRM or Valhalla; the dam-break risk is a rough comparison of heights, not a hydrological model.',
   askTitle: 'Ask about the area (AI)',
   askNote: 'Ask anything — Google Gemini answers from this report’s data only. AI can be wrong: check what matters.',
   keyLabel: 'Your Gemini API key',

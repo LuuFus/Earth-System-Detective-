@@ -201,6 +201,15 @@ as a link:
   height in the mountains), fires (the VIIRS archive one day a week over two years), villages, roads
   and power lines (OpenStreetMap), and in Ukraine whether the area was occupied (possible mines), how
   far the front and Russia are;
+- **distances and the road**: to the nearest settlement from the middle of the area (or from the pin,
+  which can be dragged), by road from OSRM or Valhalla, or the town's outline when the area is inside it;
+- **fires by year**: dates, area and likely cause of each (EFFIS and NASA FIRMS), and news on the
+  biggest ones — an AI summary (Gemini with Google Search, your key) to check against the links;
+- **four seasons** from the ERA5 archive for 2021–2025 (Open-Meteo): day and night, rain, rainy days,
+  compared with a place away from water and with Kyiv or "my city";
+- **the flood zone** (JRC) and a "+N m" slider of water above the river (AWS Terrain Tiles), and a
+  picture of the height above the sea and the river;
+- **"What is this?"** by each number: plain words, and for soils the ISRIC profile photos;
 - **ask about the area (AI)**: any question to Google Gemini with your own key (kept in your browser
   only); the model answers from the report's data only.
 

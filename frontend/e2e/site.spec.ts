@@ -737,6 +737,12 @@ test('an area: framed on the globe with S, its report with numbers, answers, the
   await expect(page.locator('.area-answer')).toHaveCount(4);
   await expect(page.locator('.area-answer .area-badge').first()).not.toHaveText('Мало даних', { timeout: 60_000 });
   await expect(page.locator('.area-crops li').first()).toBeVisible({ timeout: 60_000 });
+  // The four seasons (Open-Meteo archive), the flood zone button and a "What is this?" panel.
+  await expect(page.locator('.area-seasons .area-season')).toHaveCount(4, { timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Зона повеней' })).toBeVisible();
+  const what = page.getByRole('button', { name: 'Що це?' }).first();
+  await what.click();
+  await expect(what).toHaveAttribute('aria-expanded', 'true');
   // The map: Sentinel-2 and, close up, Esri.
   await expect(page.locator('.area-map canvas')).toBeVisible();
   // Questions to Gemini need the visitor's own key.
