@@ -721,6 +721,16 @@ const uk = {
     source: '1984–2021, JRC',
     failed: 'Частина даних про воду не завантажилась — зону показано не всю',
   },
+  heightPic: {
+    sea: 'Рівень моря, 0 м',
+    ground: (range: string) => `Ділянка: ${range} м`,
+    river: (m: string) => `Річка, ${m} м`,
+    riverUnknown: 'Рівень річки невідомий, тому її на малюнку немає.',
+    band: (m: string) => `+${m} м`,
+    rise: (m: string) => `Вода +${m} м`,
+    refs: { house9: '9-поверхівка, ~30 м', motherland: 'Батьківщина-мати, 102 м', hoverla: 'Говерла, 2061 м' },
+    aria: (range: string, river: string | null, ref: string) => `Ділянка на ${range} м над морем; ${river ? `річка на ${river} м` : 'рівень річки невідомий'}; для порівняння ${ref}`,
+  },
   rise: {
     label: (m: string) => `Вода піднялась на ${m} м над річкою`,
     note: 'Орієнтовно: висоти з точністю кілька метрів; це не прогноз повені',
@@ -929,6 +939,16 @@ const enWords: Words = {
     sometimes: 'Water at times (floods, spills)',
     source: '1984–2021, JRC',
     failed: 'Some of the water data did not load — the zone is not shown in full',
+  },
+  heightPic: {
+    sea: 'Sea level, 0 m',
+    ground: (range) => `The area: ${range} m`,
+    river: (m) => `River, ${m} m`,
+    riverUnknown: 'The river’s level is unknown, so it is not drawn.',
+    band: (m) => `+${m} m`,
+    rise: (m) => `Water +${m} m`,
+    refs: { house9: '9-storey block, ~30 m', motherland: 'Motherland Monument, 102 m', hoverla: 'Hoverla, 2061 m' },
+    aria: (range, river, ref) => `The area at ${range} m above the sea; ${river ? `the river at ${river} m` : 'the river’s level is unknown'}; for comparison ${ref}`,
   },
   rise: {
     label: (m) => `Water risen ${m} m above the river`,

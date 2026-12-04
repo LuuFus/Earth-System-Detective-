@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AreaMap } from '../components/AreaMap';
 import { FireList } from '../components/area/FireList';
+import { HeightPicture } from '../components/area/HeightPicture';
 import { Seasons } from '../components/area/Seasons';
 import { TopBar } from '../components/TopBar';
 import { boxSize, boxText, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFacts, type AreaPart, type Box, type Osm, type Place } from '../data/area';
@@ -531,6 +532,7 @@ export default function Area() {
           </h2>
           {badge(RISK_CLASS[flood.risk], t.flood[flood.risk])}
           {reasons(flood.why)}
+          {f.relief && <HeightPicture min={f.relief.min} max={f.relief.max} river={f.heights?.river ?? null} />}
           {(!loaded('water') || !loaded('osm') || !loaded('heights')) && <p className="note area-wait">{t.loading}</p>}
           <p className="note">{t.waterMapNote}</p>
         </section>
