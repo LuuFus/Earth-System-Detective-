@@ -723,7 +723,7 @@ const uk = {
   rise: {
     label: (m: string) => `Вода піднялась на ${m} м над річкою`,
     note: 'Орієнтовно: висоти з точністю кілька метрів; це не прогноз повені',
-    noRiver: 'Річки ближче 10 км немає — повзунок не потрібен',
+    noRiver: (km: string) => `Річки ближче ${km} км немає — повзунок не потрібен`,
     unchecked: 'Річки не перевірено — сервери OpenStreetMap не відповіли',
     wait: 'Шукаю річку поруч і її рівень…',
     failed: 'Рівень річки прочитати не вдалося, тому повзунка немає',
@@ -930,7 +930,7 @@ const enWords: Words = {
   rise: {
     label: (m) => `Water risen ${m} m above the river`,
     note: 'Rough: the heights are accurate to a few metres; this is not a flood forecast',
-    noRiver: 'No river within 10 km — the slider is not needed',
+    noRiver: (km) => `No river within ${km} km — the slider is not needed`,
     unchecked: 'Rivers not checked — the OpenStreetMap servers did not answer',
     wait: 'Looking for a river nearby and its level…',
     failed: 'The river’s level could not be read, so there is no slider',

@@ -13,7 +13,7 @@ import { boxSize, boxText, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFac
 import { firmsEvents, mergeFires } from '../data/areaFires';
 import { coveredKm, nearestOnLines, placesFrom, routeTo, settlementOutline, type LatLon, type Route } from '../data/areaPlaces';
 import { cropsFor, farmVerdict, fertility, fireRisk, floodRisk, houseVerdict, solarVerdict, terrain, type Level, type Risk, type Why } from '../data/areaVerdict';
-import { bedHeights, type Bed } from '../data/floodZone';
+import { bedHeights, checkedRiverKm, type Bed } from '../data/floodZone';
 import { askGemini, GeminiError, getGeminiKey, setGeminiKey } from '../data/gemini';
 import { useMyCity, type City } from '../data/city';
 import { distanceKm } from '../data/nearby';
@@ -373,6 +373,15 @@ export default function Area() {
       </ul>
     );
   })();
+  // Under the slider, or why there is none. "No river" says only how far was searched (whole km,
+  // at the area's pole-ward edge, where the east-west reach is shortest); the slider itself shows
+  // for a river up to 10 km away, which may be found farther north or south.
+  const riverNote =
+    riverBed.state === 'ok'
+      ? t.rise.note
+      : riverBed.state === 'noRiver'
+        ? t.rise.noRiver(nf(Math.floor(checkedRiverKm(Math.max(Math.abs(box.s), Math.abs(box.n))))))
+        : t.rise[riverBed.state];
   const badge = (cls: string, text: string) => <span className={`area-badge area-badge--${cls}`}>{text}</span>;
   const wait = (part: AreaPart) => (!loaded(part) ? <p className="note area-wait">{t.loading}</p> : facts[part] === null ? <p className="note">{t.noData}</p> : null);
 
@@ -402,7 +411,7 @@ export default function Area() {
             zoneText={t.mapZone}
             floodBed={riverBed.bed}
             riseLabel={(m) => t.rise.label(nf(m))}
-            floodNote={t.rise[riverBed.state === 'ok' ? 'note' : riverBed.state]}
+            floodNote={riverNote}
             fitLabel={t.mapFit}
             attribution={t.attribution}
             label={t.mapTitle}

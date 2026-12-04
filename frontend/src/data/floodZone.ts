@@ -22,6 +22,18 @@ const BED_REACH_KM = 10;
 const BED_ZOOM = 12;
 const KM = 111.32;
 
+/** How far around the box OpenStreetMap is asked for rivers, degrees each way (see osmAround). */
+export const RIVER_PAD_DEG = 0.1;
+
+/**
+ * How far around the area rivers were really looked for, km: the box padded by `padDeg` degrees is
+ * 11 km wider to the north and south, but less to the east and west, where a degree of longitude
+ * shrinks with the latitude. The narrower of the two: no river was missed closer than that.
+ */
+export function checkedRiverKm(lat: number, padDeg = RIVER_PAD_DEG): number {
+  return Math.min(padDeg * KM, padDeg * KM * Math.cos((lat * Math.PI) / 180));
+}
+
 /** JRC GSW "occurrence": alpha 0 is no data (never water); blue is the % of the time water was seen. */
 export function gswClass(alpha: number, blue: number): 'always' | 'sometimes' | 'none' {
   if (alpha === 0) return 'none';

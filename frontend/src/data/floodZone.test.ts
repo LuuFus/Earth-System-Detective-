@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { floodPaint, gswClass, lowestAround, recolorGsw, terrariumHeight, tileLatLon, tilePixelAt } from './floodZone';
+import { checkedRiverKm, floodPaint, gswClass, lowestAround, recolorGsw, terrariumHeight, tileLatLon, tilePixelAt } from './floodZone';
 
 /** A height as a Terrarium pixel (the inverse of terrariumHeight). */
 const terrarium = (h: number): [number, number, number, number] => {
@@ -91,5 +91,19 @@ describe('floodPaint', () => {
     const out = new Uint8ClampedArray(16);
     floodPaint(dem, tile, [far, near], 10, out);
     expect([...out]).toEqual([40, 110, 255, 140, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+});
+
+describe('checkedRiverKm', () => {
+  it('is the narrower side of the search: east and west, where a degree of longitude is shorter', () => {
+    expect(checkedRiverKm(46.7)).toBeCloseTo(7.63, 2);
+    expect(checkedRiverKm(-46.7)).toBeCloseTo(7.63, 2);
+    expect(checkedRiverKm(60)).toBeCloseTo(5.57, 2);
+  });
+  it('is the north-south padding on the equator', () => {
+    expect(checkedRiverKm(0)).toBeCloseTo(11.13, 2);
+  });
+  it('follows the padding', () => {
+    expect(checkedRiverKm(46.7, 0.2)).toBeCloseTo(15.27, 2);
   });
 });
