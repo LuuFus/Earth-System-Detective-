@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bearingDeg, compass, coveredKm, decodePolyline, nearestOnLines, parseOsrm, parseValhalla, placesFrom, ringsFromWays, straightRoute } from './areaPlaces';
+import { bearingDeg, compass, coveredKm, decodePolyline, nearestOnLines, overpassElements, parseOsrm, parseValhalla, placesFrom, ringsFromWays, straightRoute } from './areaPlaces';
 import type { Place } from './area';
 
 const place = (name: string, lat: number, lon: number): Place => ({ name, kind: 'village', km: 0, lat, lon, inside: false });
@@ -134,5 +134,17 @@ describe('ringsFromWays', () => {
   });
   it('drops ways that do not close', () => {
     expect(ringsFromWays([[{ lat: 50, lon: 30 }, { lat: 50, lon: 31 }]])).toEqual([]);
+  });
+});
+
+describe('overpassElements', () => {
+  it('returns the elements of a real answer, even an empty list', () => {
+    expect(overpassElements({ elements: [{ type: 'way' }] })).toHaveLength(1);
+    expect(overpassElements({ elements: [] })).toEqual([]);
+  });
+  it('throws on a remark (timeout or memory), a missing list or no answer', () => {
+    expect(() => overpassElements({ remark: 'runtime error: Query timed out', elements: [] })).toThrow();
+    expect(() => overpassElements({})).toThrow();
+    expect(() => overpassElements(null)).toThrow();
   });
 });

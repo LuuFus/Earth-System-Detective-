@@ -201,31 +201,49 @@ const outerWays = (el: OverpassEl): LatLon[][] =>
       : [];
 
 /**
+ * The elements of an Overpass answer. Overpass says a query ran out of time or memory with a normal
+ * 200 answer that has a "remark" and no (or empty) elements, so such an answer is not "nothing
+ * found": it throws, and only a real answer (an elements list, possibly empty) is returned.
+ */
+export const overpassElements = (json: unknown): OverpassEl[] => {
+  if (!isRecord(json) || typeof json.remark === 'string' || !Array.isArray(json.elements)) throw new Error('Overpass gave no answer');
+  return json.elements as OverpassEl[];
+};
+
+const SETTLEMENT = '"place"~"^(city|town|village|hamlet)$"';
+// The server stops a query after 20 s, before the client's own 25 s limit, so the two never race.
+const HEAD = '[out:json][timeout:20];';
+const ask = async (query: string): Promise<OverpassEl[]> => overpassElements(await overpass<unknown>(query));
+
+/** The most local settlement area (admin level 8 to 10, or a place-tagged area) that contains the point; `prefer` wins on a name match. */
+const areaContaining = async (at: LatLon, prefer: string | null): Promise<{ name: string; rings: LatLon[][] } | null> => {
+  const els = await ask(
+    `${HEAD}is_in(${at.lat.toFixed(5)},${at.lon.toFixed(5)})->.a;(rel(pivot.a)["boundary"="administrative"]["admin_level"~"^(8|9|10)$"];rel(pivot.a)[${SETTLEMENT}];way(pivot.a)[${SETTLEMENT}];);out geom;`,
+  );
+  const found = els
+    .map((el) => ({ el, name: el.tags?.name ?? el.tags?.['name:uk'] ?? '', rings: ringsFromWays(outerWays(el)) }))
+    .filter((c) => c.name && c.rings.length)
+    .sort((a, z) => Number(z.name === prefer) - Number(a.name === prefer) || Number(z.el.tags?.admin_level ?? 0) - Number(a.el.tags?.admin_level ?? 0))[0];
+  return found ? { name: found.name, rings: found.rings } : null;
+};
+
+/**
  * The borders of the settlement the pin is in (an administrative area of level 8 to 10, or an area
- * tagged as a settlement), else the built-up land around the nearest place. Null when OpenStreetMap
- * answered and has none; throws when Overpass could not be reached, so "outside settlements" is never
- * claimed without an answer.
+ * tagged as a settlement). When none contains the pin, the borders of `near` (the nearest place that
+ * is on the area or close to the pin): its area, else the built-up land around it; then `pinInside`
+ * is false. Null when OpenStreetMap answered and has nothing; throws when Overpass gave no real
+ * answer, so "outside settlements" is never claimed without one.
  */
 export async function settlementOutline(
   pin: LatLon,
-  place: (Place & { km: number }) | null,
-): Promise<{ name: string; rings: LatLon[][]; kind: 'admin' | 'residential' } | null> {
-  const at = `${pin.lat.toFixed(5)},${pin.lon.toFixed(5)}`;
-  const isIn = await overpass<{ elements?: OverpassEl[] }>(
-    `[out:json][timeout:25];is_in(${at})->.a;(rel(pivot.a)["boundary"="administrative"]["admin_level"~"^(8|9|10)$"];rel(pivot.a)["place"~"^(city|town|village|hamlet)$"];way(pivot.a)["place"~"^(city|town|village|hamlet)$"];);out geom;`,
-  );
-  if (!isIn) throw new Error('Overpass unavailable');
-  // The most local area (the highest admin level), preferring the one that is the nearest place itself.
-  const found = (isIn.elements ?? [])
-    .map((el) => ({ el, name: el.tags?.name ?? el.tags?.['name:uk'] ?? '', rings: ringsFromWays(outerWays(el)) }))
-    .filter((c) => c.name && c.rings.length)
-    .sort((a, z) => Number(z.name === place?.name) - Number(a.name === place?.name) || Number(z.el.tags?.admin_level ?? 0) - Number(a.el.tags?.admin_level ?? 0))[0];
-  if (found) return { name: found.name, rings: found.rings, kind: 'admin' };
-  if (!place) return null;
-  const built = await overpass<{ elements?: OverpassEl[] }>(
-    `[out:json][timeout:25];way["landuse"="residential"](around:1500,${place.lat.toFixed(5)},${place.lon.toFixed(5)});out geom;`,
-  );
-  if (!built) throw new Error('Overpass unavailable');
-  const rings = ringsFromWays((built.elements ?? []).flatMap(outerWays));
-  return rings.length ? { name: place.name, rings, kind: 'residential' } : null;
+  near: Place | null,
+): Promise<{ name: string; rings: LatLon[][]; kind: 'admin' | 'residential'; pinInside: boolean } | null> {
+  const here = await areaContaining(pin, near?.name ?? null);
+  if (here) return { ...here, kind: 'admin', pinInside: true };
+  if (!near) return null;
+  const there = await areaContaining(near, near.name);
+  if (there) return { ...there, kind: 'admin', pinInside: false };
+  const built = await ask(`${HEAD}way["landuse"="residential"](around:1500,${near.lat.toFixed(5)},${near.lon.toFixed(5)});out geom;`);
+  const rings = ringsFromWays(built.flatMap(outerWays));
+  return rings.length ? { name: near.name, rings, kind: 'residential', pinInside: false } : null;
 }

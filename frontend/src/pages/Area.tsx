@@ -50,7 +50,7 @@ type Outline = Awaited<ReturnType<typeof settlementOutline>>;
  * holding anything else up. An answer is kept with the pin it was found for, so an old one is never
  * shown (or let overwrite a newer one) after the pin moves.
  */
-function useRouteAndOutline(ready: boolean, pin: LatLon, nearest: (Place & { km: number }) | null, boxKey: string) {
+function useRouteAndOutline(ready: boolean, pin: LatLon, nearest: (Place & { km: number }) | null, near: (Place & { km: number }) | null, boxKey: string) {
   const key = `${boxKey}|${pin.lat}|${pin.lon}`;
   const [route, setRoute] = useState<{ key: string; route: Route | null } | null>(null);
   const [outline, setOutline] = useState<{ key: string; found: Outline | 'failed' } | null>(null);
@@ -61,7 +61,7 @@ function useRouteAndOutline(ready: boolean, pin: LatLon, nearest: (Place & { km:
       const live = () => !ctrl.signal.aborted;
       if (nearest && nearest.km > 0.5) void routeTo(pin, nearest, ctrl.signal).then((r) => live() && setRoute({ key, route: r }));
       else setRoute({ key, route: null });
-      settlementOutline(pin, nearest)
+      settlementOutline(pin, near)
         .then((found) => live() && setOutline({ key, found }))
         .catch(() => live() && setOutline({ key, found: 'failed' }));
     }, 600);
@@ -71,7 +71,7 @@ function useRouteAndOutline(ready: boolean, pin: LatLon, nearest: (Place & { km:
     };
     // Looked up again when the pin or the nearest place changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, key, nearest?.name, nearest?.lat, nearest?.lon]);
+  }, [ready, key, nearest?.name, nearest?.lat, nearest?.lon, near?.name]);
   return {
     route: route?.key === key ? route : null,
     outline: outline?.key === key ? outline : null,
@@ -97,7 +97,9 @@ export default function Area() {
   const pin = dragged?.key === boxKey ? dragged.p : box ? centre(box) : { lat: 0, lon: 0 };
   const osmPlaces = facts.osm?.placesAll;
   const fromPin = useMemo(() => placesFrom(osmPlaces ?? [], { lat: pin.lat, lon: pin.lon }), [osmPlaces, pin.lat, pin.lon]);
-  const lookup = useRouteAndOutline(osmPlaces !== undefined, pin, fromPin[0] ?? null, boxKey);
+  // The nearest place on the area or within 1.5 km of the pin: the one outlined when no settlement contains the pin.
+  const nearPin = useMemo(() => fromPin.find((p) => p.inside || p.km <= 1.5) ?? null, [fromPin]);
+  const lookup = useRouteAndOutline(osmPlaces !== undefined, pin, fromPin[0] ?? null, nearPin, boxKey);
   useEffect(() => {
     document.title = `${title} · Earth System Detective`;
   }, [title]);
@@ -192,7 +194,7 @@ export default function Area() {
       <p>
         {r.source === 'straight'
           ? t.routeStraight(from, nearest.name, nf(r.km, r.km < 10 ? 1 : 0))
-          : t.routeBy(from, nearest.name, nf(r.km, r.km < 10 ? 1 : 0), nf(r.minutes), nf(Math.round(r.walkKm * 1000)))}
+          : t.routeBy(from, nearest.name, nf(r.km, r.km < 10 ? 1 : 0), r.minutes, Math.round(r.walkKm * 1000))}
       </p>
     );
   })();
@@ -201,7 +203,10 @@ export default function Area() {
     const o = lookup.outline.found;
     if (o === 'failed') return <p className="note">{t.outlineFailed}</p>;
     if (!o) return <p className="note">{t.outlineOutside(t.atPin(moved))}</p>;
-    return <p>{o.kind === 'admin' ? t.outlineIn(t.atPin(moved), o.name) : t.outlineBuilt(o.name)}</p>;
+    if (o.pinInside) return <p>{t.outlineIn(t.atPin(moved), o.name)}</p>;
+    // Outlined, but not the pin's own settlement: say how far it is and on which side.
+    const place = fromPin.find((p) => p.name === o.name);
+    return <p>{place ? t.outlineNearby(t.atPin(moved), o.name, nf(place.km, place.km < 10 ? 1 : 0), t.dirs[place.dir]) : t.outlineOutside(t.atPin(moved))}</p>;
   })();
   // Roads and power lines: the verdict's lines (from the middle) until the pin is moved, then from the pin.
   const km1 = (km: number) => nf(km, 1);
@@ -409,7 +414,7 @@ export default function Area() {
                 {fromPin.length ? (
                   <ul className="area-places">
                     {fromPin.slice(0, 8).map((p) => (
-                      <li key={`${p.name}${p.lat}`}>{dragged?.key !== boxKey && p.inside ? `${p.name} — ${t.inside}` : t.fromPin(p.name, nf(p.km, p.km < 10 ? 1 : 0), t.dirs[p.dir])}</li>
+                      <li key={`${p.name}${p.lat}`}>{dragged?.key !== boxKey && p.inside ? t.fromPinInside(p.name, nf(p.km, p.km < 10 ? 1 : 0), t.dirs[p.dir]) : t.fromPin(p.name, nf(p.km, p.km < 10 ? 1 : 0), t.dirs[p.dir])}</li>
                     ))}
                   </ul>
                 ) : (
