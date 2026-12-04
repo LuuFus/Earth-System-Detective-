@@ -3,9 +3,10 @@
 // can one build a house, farm, what grows, are solar panels worth it — each with its facts; and
 // questions to Gemini with the user's own key.
 
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AreaMap } from '../components/AreaMap';
+import { Explain, type StatId } from '../components/area/Explain';
 import { FireList } from '../components/area/FireList';
 import { HeightPicture } from '../components/area/HeightPicture';
 import { Seasons } from '../components/area/Seasons';
@@ -22,6 +23,7 @@ import { bigWaterNear, climateCached, climateYear, dailyAt, farPoint, fromPower,
 import { countryExact } from '../data/geo';
 import { soilType } from '../data/soil';
 import { wrbName, useAreaText } from '../i18n/area';
+import { useExplainText } from '../i18n/areaExplain';
 import { useI18n } from '../i18n/I18n';
 
 type SoilTypeState = { status: 'wait' | 'none' | 'ok'; name: string | null; probability: number };
@@ -243,6 +245,22 @@ export default function Area() {
   useEffect(() => {
     document.title = `${title} · Earth System Detective`;
   }, [title]);
+  // The one "What is this?" panel open under the number cards, if any.
+  const explainText = useExplainText();
+  const [explain, setExplain] = useState<StatId | null>(null);
+  const closeExplain = (id: StatId) => {
+    setExplain(null);
+    document.getElementById(`area-what-${id}`)?.focus();
+  };
+  // The soil-type sentence of the answers opens the soil panel and brings it into view.
+  const openSoil = () => {
+    setExplain('soilType');
+    requestAnimationFrame(() => {
+      const panel = document.getElementById('area-explain-soilType');
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    });
+  };
 
   if (!box || tooBig || !size) {
     return (
@@ -278,19 +296,19 @@ export default function Area() {
   const everWater = f.water ? f.water.permanent + f.water.sometimes + f.water.seldom : NaN;
   const ready = (['land', 'relief', 'soil', 'climate', 'water', 'osm', 'fires'] as AreaPart[]).every(loaded);
 
-  // The stat cards: a value, what it is, and its source; a part still loading shows "…".
-  const stat = (part: AreaPart, value: string | null, label: string, source: string) => ({ part, value: !loaded(part) ? '…' : (value ?? '—'), label, source });
+  // The stat cards: a value, what it is, and its source; a part still loading shows "…". Each has a "What is this?" panel.
+  const stat = (id: StatId, part: AreaPart, value: string | null, label: string, source: string) => ({ id, part, value: !loaded(part) ? '…' : (value ?? '—'), label, source });
   const stats = [
-    stat('relief', f.relief ? `${nf(f.relief.min)}–${nf(f.relief.max)} ${t.units.m}` : null, t.stats.height, t.sources.relief),
-    stat('climate', f.climate ? `${nf(f.climate.rain)} ${t.units.mm}` : null, t.stats.rain, t.sources.climate),
-    stat('climate', f.climate ? `${nf(f.climate.temp, 1)} °C` : null, t.stats.temp, t.sources.climate),
-    stat('soil', f.soil ? `${nf(f.soil.soc)} ${t.units.gkg}` : null, t.stats.humus, t.sources.soil),
-    { part: 'soil' as AreaPart, value: wrb.status === 'wait' ? '…' : wrb.name ? wrbName(wrb.name, lang) : '—', label: t.stats.soilType, source: t.sources.soilType },
-    stat('fires', f.fires ? `≈ ${nf(fire.perYear)}` : null, t.stats.fires, t.sources.fires),
-    stat('osm', place ? (place.inside ? t.inside : `${nf(place.km, place.km < 10 ? 1 : 0)} ${t.units.km}`) : null, place ? t.stats.village(place.name) : t.stats.village('—'), t.sources.osm),
-    stat('water', f.water ? `${nf(everWater * 100, everWater < 0.1 ? 1 : 0)}%` : null, t.stats.water, t.sources.water),
-    stat('green', f.green ? nf(f.green.ndvi, 2) : null, t.stats.green, t.sources.green),
-    stat('climate', f.climate ? `${nf(f.climate.sun, 1)} ${t.units.kwh}` : null, t.stats.sun, t.sources.climate),
+    stat('height', 'relief', f.relief ? `${nf(f.relief.min)}–${nf(f.relief.max)} ${t.units.m}` : null, t.stats.height, t.sources.relief),
+    stat('rain', 'climate', f.climate ? `${nf(f.climate.rain)} ${t.units.mm}` : null, t.stats.rain, t.sources.climate),
+    stat('temp', 'climate', f.climate ? `${nf(f.climate.temp, 1)} °C` : null, t.stats.temp, t.sources.climate),
+    stat('humus', 'soil', f.soil ? `${nf(f.soil.soc)} ${t.units.gkg}` : null, t.stats.humus, t.sources.soil),
+    { id: 'soilType' as StatId, part: 'soil' as AreaPart, value: wrb.status === 'wait' ? '…' : wrb.name ? wrbName(wrb.name, lang) : '—', label: t.stats.soilType, source: t.sources.soilType },
+    stat('fires', 'fires', f.fires ? `≈ ${nf(fire.perYear)}` : null, t.stats.fires, t.sources.fires),
+    stat('village', 'osm', place ? (place.inside ? t.inside : `${nf(place.km, place.km < 10 ? 1 : 0)} ${t.units.km}`) : null, place ? t.stats.village(place.name) : t.stats.village('—'), t.sources.osm),
+    stat('water', 'water', f.water ? `${nf(everWater * 100, everWater < 0.1 ? 1 : 0)}%` : null, t.stats.water, t.sources.water),
+    stat('green', 'green', f.green ? nf(f.green.ndvi, 2) : null, t.stats.green, t.sources.green),
+    stat('sun', 'climate', f.climate ? `${nf(f.climate.sun, 1)} ${t.units.kwh}` : null, t.stats.sun, t.sources.climate),
   ];
 
   // Everything the page says, as text: what Gemini is told.
@@ -312,11 +330,25 @@ export default function Area() {
     .filter(Boolean)
     .join('\n');
 
+  // The soil-type sentence links to the soil panel.
   const reasons = (list: Why[]) => (
     <ul className="area-why">
       {list.map((w, i) => (
         <li key={i} className={`area-why__item area-why__item--${w.sign > 0 ? 'plus' : w.sign < 0 ? 'minus' : 'neutral'}`}>
-          {why(w)}
+          {w.k === 'wrb' ? (
+            <a
+              className="area-why__link"
+              href="#area-explain-soilType"
+              onClick={(e) => {
+                e.preventDefault();
+                openSoil();
+              }}
+            >
+              {why(w)}
+            </a>
+          ) : (
+            why(w)
+          )}
         </li>
       ))}
     </ul>
@@ -438,13 +470,34 @@ export default function Area() {
           <h2 id="area-tally" className="war__h2">
             {t.tallyTitle}
           </h2>
+          {/* An open panel follows its card and spans the grid, so it shows under that card's row. */}
           <ul className="war-tally area-tally">
-            {stats.map((s, i) => (
-              <li key={i}>
-                <strong>{s.value}</strong>
-                <span>{s.label}</span>
-                <small>{s.source}</small>
-              </li>
+            {stats.map((s) => (
+              <Fragment key={s.id}>
+                <li>
+                  <strong>{s.value}</strong>
+                  <span>{s.label}</span>
+                  <small>{s.source}</small>
+                  <button
+                    type="button"
+                    id={`area-what-${s.id}`}
+                    className="chip-btn area-tally__what"
+                    aria-expanded={explain === s.id}
+                    aria-controls={`area-explain-${s.id}`}
+                    onClick={() => setExplain(explain === s.id ? null : s.id)}
+                  >
+                    {explainText.what}
+                  </button>
+                </li>
+                {explain === s.id && (
+                  <li id={`area-explain-${s.id}`} className="area-explain" tabIndex={-1}>
+                    <Explain id={s.id} facts={facts} wrb={wrb} nf={nf} seasons={seasons.mine} />
+                    <button type="button" className="chip-btn area-explain__close" onClick={() => closeExplain(s.id)}>
+                      {explainText.close}
+                    </button>
+                  </li>
+                )}
+              </Fragment>
             ))}
           </ul>
           <p className="note">{t.tallyNote}</p>

@@ -52,6 +52,9 @@ const WRB: Record<string, Level> = {
   Technosols: 'poor',
 };
 
+/** Every reference soil group the table knows (the soil panel has words, and maybe a photo, for each). */
+export const WRB_GROUPS: string[] = Object.keys(WRB);
+
 export const wrbLevel = (name: string | null | undefined): Level => (name ? (WRB[name] ?? 'unknown') : 'unknown');
 
 /** Soil texture in plain words from clay and sand (%). */

@@ -6796,7 +6796,7 @@ a.chip-btn {
   list-style: none;
 }
 
-.war-tally li {
+.war-tally > li {
   display: grid;
   align-content: start;
   gap: var(--space-2);
@@ -6815,7 +6815,7 @@ a.chip-btn {
   line-height: 1.5;
 }
 
-.war-tally li {
+.war-tally > li {
   min-width: 0;
 }
 
@@ -8906,4 +8906,184 @@ a.chip-btn {
 }
 .area-height-pic__txt--dim {
   fill: var(--text-3);
+}
+/* "What is this?" under each number card: the button, and the one open panel. The panel follows its
+   card in the list and spans the grid; dense packing lets the rest of that row fill in before it. */
+.area-tally {
+  grid-auto-flow: row dense;
+}
+.area-tally__what[aria-expanded='true'] {
+  background: var(--inverse);
+  color: var(--on-inverse);
+}
+.area-tally > .area-explain {
+  grid-column: 1 / -1;
+  gap: var(--space-3);
+  box-shadow: inset 0 0 0 1px var(--accent-soft);
+  scroll-margin-top: 80px;
+}
+.area-explain__title {
+  margin: 0;
+  font: 600 19px / 1.3 var(--font-body);
+}
+.area-explain p {
+  max-width: 72ch;
+  margin: 0;
+  line-height: 1.5;
+}
+.area-tally .area-explain a {
+  justify-self: start;
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.area-explain .area-height-pic {
+  margin: 0;
+}
+/* The soil: its photo in a narrow column (the profiles are tall), its pros and cons beside it. */
+.area-explain__soil {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.area-explain__soil--text {
+  grid-template-columns: minmax(0, 1fr);
+}
+.area-explain__photo {
+  display: grid;
+  gap: var(--space-2);
+  width: 120px;
+  margin: 0;
+}
+.area-tally .area-explain__photo a {
+  display: block;
+}
+.area-explain__photo img {
+  display: block;
+  width: 120px;
+  height: 360px;
+  object-fit: contain;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+}
+.area-explain__photo figcaption {
+  display: grid;
+  gap: 2px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.area-explain__traits {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+.area-explain__traits h4 {
+  margin: var(--space-2) 0 0;
+  color: var(--text-2);
+  font: 600 var(--fs-sm) / 1.3 var(--font-body);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.area-explain__traits h4:first-child {
+  margin-top: 0;
+}
+@media (max-width: 480px) {
+  .area-explain__soil {
+    gap: var(--space-3);
+  }
+  .area-explain__photo,
+  .area-explain__photo img {
+    width: 84px;
+  }
+  .area-explain__photo img {
+    height: 252px;
+  }
+}
+/* The flood zone's two blues, as on the map's legend. */
+.area-explain__legend {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-explain__legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* The soil-type sentence of the answers opens the soil panel. */
+.area-why__link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+}
+.area-why__link:hover {
+  color: var(--accent);
+}
+/* A scale with the area's value as a dot; labels alternate above and below the bar. */
+.area-scale {
+  position: relative;
+  height: 64px;
+  max-width: 560px;
+}
+.area-scale__stops {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-scale__stop {
+  position: absolute;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.area-scale__stop--above {
+  top: 0;
+}
+.area-scale__stop--below {
+  bottom: 0;
+}
+.area-scale__stop--start {
+  transform: none;
+}
+.area-scale__stop--end {
+  transform: translateX(-100%);
+}
+.area-scale__track {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--fill-2), var(--accent-soft));
+}
+.area-scale__tick {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text-3);
+}
+.area-scale__dot {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: var(--inverse);
+  box-shadow: 0 0 0 3px var(--accent);
 }
