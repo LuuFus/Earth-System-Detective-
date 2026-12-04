@@ -7,7 +7,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AreaMap } from '../components/AreaMap';
 import { TopBar } from '../components/TopBar';
-import { boxSize, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFacts, type AreaPart, type Box } from '../data/area';
+import { boxSize, boxText, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFacts, type AreaPart, type Box } from '../data/area';
+import { nearestOnLines, placesFrom, type LatLon } from '../data/areaPlaces';
 import { cropsFor, farmVerdict, fertility, fireRisk, floodRisk, houseVerdict, solarVerdict, terrain, type Level, type Risk, type Why } from '../data/areaVerdict';
 import { askGemini, GeminiError, getGeminiKey, setGeminiKey } from '../data/gemini';
 import { soilType } from '../data/soil';
@@ -54,6 +55,12 @@ export default function Area() {
   const country = facts.country ? facts.country[lang] : null;
   // The nearest settlement in OpenStreetMap, or else the nearest town of the site's own list.
   const title = place ? t.title(place.name) : facts.town ? t.title(facts.town.name[lang], facts.town.km) : t.title(null);
+  // The pin the distances are measured from: the middle of the area until the user drags it (a new area starts again in its middle).
+  const boxKey = box ? boxText(box) : '';
+  const [dragged, setDragged] = useState<{ key: string; p: LatLon } | null>(null);
+  const pin = dragged?.key === boxKey ? dragged.p : box ? centre(box) : { lat: 0, lon: 0 };
+  const osmPlaces = facts.osm?.places;
+  const fromPin = useMemo(() => placesFrom(osmPlaces ?? [], { lat: pin.lat, lon: pin.lon }), [osmPlaces, pin.lat, pin.lon]);
   useEffect(() => {
     document.title = `${title} · Earth System Detective`;
   }, [title]);
@@ -135,6 +142,20 @@ export default function Area() {
       ))}
     </ul>
   );
+  // Roads and power lines: the verdict's lines (from the middle) until the pin is moved, then from the pin.
+  const km1 = (km: number) => nf(km, 1);
+  const pinLines = (() => {
+    if (!f.osm || dragged?.key !== boxKey) return reasons(house.why.filter((w) => ['road', 'noRoad', 'power'].includes(w.k)));
+    if (!f.osm.linesKnown) return null;
+    const road = nearestOnLines(f.osm.roads, pin);
+    const line = nearestOnLines(f.osm.power, pin);
+    return (
+      <ul className="area-why">
+        <li className={`area-why__item area-why__item--${road ? 'plus' : 'minus'}`}>{road ? t.roadFromPin(km1(road.km)) : t.noRoadFromPin}</li>
+        {line && <li className="area-why__item area-why__item--plus">{t.powerFromPin(km1(line.km))}</li>}
+      </ul>
+    );
+  })();
   const badge = (cls: string, text: string) => <span className={`area-badge area-badge--${cls}`}>{text}</span>;
   const wait = (part: AreaPart) => (!loaded(part) ? <p className="note area-wait">{t.loading}</p> : facts[part] === null ? <p className="note">{t.noData}</p> : null);
 
@@ -159,7 +180,21 @@ export default function Area() {
           <h2 id="area-map-h" className="visually-hidden">
             {t.mapTitle}
           </h2>
-          <AreaMap box={box} waterLabel={t.mapWater} fitLabel={t.mapFit} attribution={t.attribution} label={t.mapTitle} />
+          <AreaMap
+            box={box}
+            waterLabel={t.mapWater}
+            fitLabel={t.mapFit}
+            attribution={t.attribution}
+            label={t.mapTitle}
+            pin={pin}
+            onPin={(p) => setDragged({ key: boxKey, p })}
+            places={fromPin.slice(0, 8)}
+            pinLabel={t.pinLabel}
+            resetLabel={t.pinReset}
+            placeLabel={(name, km) => t.placeLabel(name, nf(km, km < 10 ? 1 : 0))}
+            moved={dragged?.key === boxKey}
+            onReset={() => setDragged(null)}
+          />
           <p className="note">{t.mapNote}</p>
         </section>
 
@@ -296,18 +331,17 @@ export default function Area() {
             (f.osm && (
               <>
                 <h3 className="area-h3">{t.places}</h3>
-                {f.osm.places.length ? (
+                {fromPin.length ? (
                   <ul className="area-places">
-                    {f.osm.places.slice(0, 8).map((p) => (
-                      <li key={`${p.name}${p.lat}`}>
-                        <b>{p.name}</b> {p.inside ? t.inside : `${nf(p.km, p.km < 10 ? 1 : 0)} ${t.units.km}`}
-                      </li>
+                    {fromPin.slice(0, 8).map((p) => (
+                      <li key={`${p.name}${p.lat}`}>{t.fromPin(p.name, nf(p.km, p.km < 10 ? 1 : 0), t.dirs[p.dir])}</li>
                     ))}
                   </ul>
                 ) : (
                   <p className="note">{t.noPlaces}</p>
                 )}
-                {reasons(house.why.filter((w) => ['road', 'noRoad', 'power'].includes(w.k)))}
+                {pinLines}
+                <p className="note">{dragged?.key === boxKey ? t.pinNoteMoved : t.pinNote}</p>
                 {f.density !== undefined && f.density !== null && (
                   <p className="note">
                     {nf(f.density)} {t.units.perKm} · {t.sources.density}

@@ -18,6 +18,7 @@ import { loadOccHistory } from './frontHistory';
 import { countryAt, loadCountries } from './geo';
 import { loadColorMap, lookup } from './colormaps';
 import { distanceKm } from './nearby';
+import { nearestOnLines, type LatLon } from './areaPlaces';
 import { lastJuly, overpass, sampleLayer } from './placeStats';
 import { soilIn, type Soil } from './soil';
 import { variableById } from './variables';
@@ -347,9 +348,19 @@ export type Osm = {
   /** Dams at least 300 m long and reservoirs of at least 1 km², within 40 km. */
   dams: Dam[];
   reservoirs: { name: string; km: number; lat: number; lon: number; height: number | null; km2: number }[];
-  /** Nearest main road (motorway to tertiary) and power line, km from the box; 0 when they cross it. */
+  /** Nearest main road (motorway to tertiary) and power line, km from the middle of the box. */
   roadKm: number | null;
   powerKm: number | null;
+  /** Whether a main road or a power line passes through the box itself. */
+  roadCrosses: boolean;
+  powerCrosses: boolean;
+  /** Their points, for the map and for distances from a moved pin (cut to a few km around the box). */
+  roads: LatLon[][];
+  power: LatLon[][];
+  /** The sea coast around the box, same cut. */
+  coast: LatLon[][];
+  /** Lakes and reservoirs of 20 km² and more (by their bounds) within the wide box. */
+  lakes: { name: string; km2: number; lat: number; lon: number }[];
   /** Protected areas over the box, with the share of the box their bounds cover (an overestimate). */
   protectedAreas: { name: string; share: number }[];
 };
@@ -375,14 +386,15 @@ export async function osmAround(b: Box): Promise<Osm | null> {
   const around = `[out:json][timeout:25];
 (node["place"~"^(city|town|village|hamlet)$"](${wide});
  way["waterway"="dam"](${wide}); way["man_made"="dam"](${wide});
- nwr["water"="reservoir"](${wide});
+ nwr["water"~"^(lake|reservoir)$"](${wide});
  nwr["boundary"="protected_area"](${bb(b, 0)}); nwr["leisure"="nature_reserve"](${bb(b, 0)}););
 out center bb tags qt;`;
   const lineBox = bb(b, 0.06);
   const lines = `[out:json][timeout:25];
 (way["waterway"~"^(river|canal)$"](${bb(b, 0.1)});
  way["highway"~"^(motorway|trunk|primary|secondary|tertiary)$"](${lineBox});
- way["power"="line"](${lineBox}););
+ way["power"="line"](${lineBox});
+ way["natural"="coastline"](${lineBox}););
 out geom(${bb(b, 0.1)}) tags qt;`;
   const [d1, d2] = await Promise.all([overpass<{ elements?: OsmEl[] }>(around, 20_000), overpass<{ elements?: OsmEl[] }>(lines, 20_000)]);
   if (!d1?.elements && !d2?.elements) return null;
@@ -405,8 +417,12 @@ out geom(${bb(b, 0.1)}) tags qt;`;
     const h = (e.bounds.maxlat - e.bounds.minlat) * KM;
     return { km2: w * h, side: Math.max(w, h) };
   };
-  let roadKm: number | null = null;
-  let powerKm: number | null = null;
+  const roads: LatLon[][] = [];
+  const power: LatLon[][] = [];
+  const coast: LatLon[][] = [];
+  const lakes: Osm['lakes'] = [];
+  let roadCrosses = false;
+  let powerCrosses = false;
   for (const e of d.elements) {
     const t = e.tags ?? {};
     if (e.geometry) {
@@ -428,8 +444,13 @@ out geom(${bb(b, 0.1)}) tags qt;`;
         if (best < r.km) Object.assign(r, { km: best, ...bestAt });
         for (const g of e.geometry) if (fromBox(g.lat, g.lon) <= 3) r.points.push(g);
         rivers.set(key, r);
-      } else if (t.highway && (roadKm === null || best < roadKm)) roadKm = best;
-      else if (t.power && (powerKm === null || best < powerKm)) powerKm = best;
+      } else if (t.highway) {
+        roads.push(e.geometry);
+        if (best === 0) roadCrosses = true;
+      } else if (t.power) {
+        power.push(e.geometry);
+        if (best === 0) powerCrosses = true;
+      } else if (t.natural === 'coastline') coast.push(e.geometry);
       continue;
     }
     const p = at(e);
@@ -438,9 +459,10 @@ out geom(${bb(b, 0.1)}) tags qt;`;
     else if (t.waterway === 'dam' || t.man_made === 'dam') {
       // Farm ponds have dams too: only those of a real reservoir (300 m long and more).
       if (extent(e).side >= 0.3) dams.push({ name: nameOf(t), km: fromBox(p.lat, p.lon), lat: p.lat, lon: p.lon, height: null });
-    } else if (t.water === 'reservoir') {
+    } else if (t.water === 'reservoir' || t.water === 'lake') {
       const { km2 } = extent(e);
-      if (km2 >= 1) reservoirs.push({ name: nameOf(t), km: fromBox(p.lat, p.lon), lat: p.lat, lon: p.lon, height: null, km2 });
+      if (km2 >= 20) lakes.push({ name: nameOf(t), km2, lat: p.lat, lon: p.lon });
+      if (t.water === 'reservoir' && km2 >= 1) reservoirs.push({ name: nameOf(t), km: fromBox(p.lat, p.lon), lat: p.lat, lon: p.lon, height: null, km2 });
     } else if (t.boundary === 'protected_area' || t.leisure === 'nature_reserve') {
       // The share of the box under the area's bounds (a rectangle: it can only overstate).
       const bd = e.bounds;
@@ -466,8 +488,14 @@ out geom(${bb(b, 0.1)}) tags qt;`;
     aroundKnown: !!d1?.elements,
     dams: dams.slice(0, 5),
     reservoirs: reservoirs.slice(0, 5),
-    roadKm,
-    powerKm,
+    roadKm: nearestOnLines(roads, c)?.km ?? null,
+    powerKm: nearestOnLines(power, c)?.km ?? null,
+    roadCrosses,
+    powerCrosses,
+    roads,
+    power,
+    coast,
+    lakes: lakes.sort((a, z) => z.km2 - a.km2).slice(0, 5),
     protectedAreas: [...protectedAreas].filter(([n, sh]) => n !== '—' && sh > 0).map(([name, share]) => ({ name, share })).sort((a, z) => z.share - a.share).slice(0, 5),
   };
 }
@@ -676,7 +704,7 @@ export async function readArea(b: Box, onPart: (part: AreaPart | 'country', valu
       if (o?.places.length) return o;
       const places = await photonPlaces(b);
       if (!places) return o;
-      return o ? { ...o, places } : { places, river: null, linesKnown: false, aroundKnown: false, dams: [], reservoirs: [], roadKm: null, powerKm: null, protectedAreas: [] };
+      return o ? { ...o, places } : { places, river: null, linesKnown: false, aroundKnown: false, dams: [], reservoirs: [], roadKm: null, powerKm: null, roadCrosses: false, powerCrosses: false, roads: [], power: [], coast: [], lakes: [], protectedAreas: [] };
     });
   const relief = reliefIn(b).catch(() => null);
   await Promise.all([

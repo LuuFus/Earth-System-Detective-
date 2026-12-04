@@ -1,13 +1,34 @@
 // The chosen area from space on a flat map: a cloud-free Sentinel-2 mosaic (EOX s2cloudless, 10 m)
 // and, close up, Esri World Imagery (to about 0.5 m), with the area's outline and, on request, where
-// water was seen from 1984 to 2021 (JRC Global Surface Water).
+// water was seen from 1984 to 2021 (JRC Global Surface Water). A pin the user can drag to their own
+// spot (distances are measured from it) and the nearby places named with their distance from it.
 
 import maplibregl, { type Map as MlMap } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
 import type { Box } from '../data/area';
+import type { LatLon } from '../data/areaPlaces';
 
-type Props = { box: Box; waterLabel: string; fitLabel: string; attribution: string; label: string };
+type MapPlace = { name: string; lat: number; lon: number; km: number };
+type Props = {
+  box: Box;
+  waterLabel: string;
+  fitLabel: string;
+  attribution: string;
+  label: string;
+  /** Where distances are measured from, and what to do when the user drags it elsewhere. */
+  pin: LatLon;
+  onPin: (p: LatLon) => void;
+  /** Places to name on the map, with their distance from the pin in km. */
+  places: MapPlace[];
+  pinLabel: string;
+  resetLabel: string;
+  /** The text under a place's dot, e.g. "Name · 3,2 км". */
+  placeLabel: (name: string, km: number) => string;
+  /** Whether the pin was moved off the middle of the area (then "back to the middle" shows). */
+  moved: boolean;
+  onReset: () => void;
+};
 
 const outline = (b: Box) => ({
   type: 'Feature' as const,
@@ -15,9 +36,13 @@ const outline = (b: Box) => ({
   geometry: { type: 'LineString' as const, coordinates: [[b.w, b.s], [b.e, b.s], [b.e, b.n], [b.w, b.n], [b.w, b.s]] },
 });
 
-export function AreaMap({ box, waterLabel, fitLabel, attribution, label }: Props) {
+export function AreaMap({ box, waterLabel, fitLabel, attribution, label, pin, onPin, places, pinLabel, resetLabel, placeLabel, moved, onReset }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
+  const marker = useRef<maplibregl.Marker | null>(null);
+  // The newest values for the long-lived map and marker handlers.
+  const latest = useRef({ pin, onPin });
+  latest.current = { pin, onPin };
   const [water, setWater] = useState(false);
   const bounds: [[number, number], [number, number]] = [
     [box.w, box.s],
@@ -34,7 +59,9 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label }: Props
       attributionControl: { compact: true, customAttribution: attribution },
       style: {
         version: 8,
+        glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
         sources: {
+          places: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
           s2: { type: 'raster', tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2023_3857/default/g/{z}/{y}/{x}.jpg'], tileSize: 256, maxzoom: 15 },
           esri: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19 },
           gsw: { type: 'raster', tiles: ['https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 13 },
@@ -47,19 +74,57 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label }: Props
           { id: 'gsw', type: 'raster', source: 'gsw', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.8 } },
           { id: 'area-halo', type: 'line', source: 'area', paint: { 'line-color': '#03060f', 'line-width': 5, 'line-opacity': 0.6 } },
           { id: 'area', type: 'line', source: 'area', paint: { 'line-color': '#ffd23f', 'line-width': 2.5 } },
+          { id: 'places-dot', type: 'circle', source: 'places', paint: { 'circle-radius': 4, 'circle-color': '#ffffff', 'circle-stroke-color': '#03060f', 'circle-stroke-width': 1.5 } },
+          {
+            id: 'places-label',
+            type: 'symbol',
+            source: 'places',
+            layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.7], 'text-optional': true },
+            paint: { 'text-color': '#ffffff', 'text-halo-color': '#03060f', 'text-halo-width': 1.6 },
+          },
         ],
       },
     });
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     m.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
     map.current = m;
+    // The pin: drag it and the distances follow it.
+    const pinMarker = new maplibregl.Marker({ draggable: true, color: '#ff5a36' }).setLngLat([latest.current.pin.lon, latest.current.pin.lat]).addTo(m);
+    pinMarker.getElement().setAttribute('title', pinLabel);
+    pinMarker.getElement().setAttribute('aria-label', pinLabel);
+    pinMarker.on('dragend', () => {
+      const { lat, lng } = pinMarker.getLngLat();
+      latest.current.onPin({ lat, lon: lng });
+    });
+    marker.current = pinMarker;
     return () => {
       m.remove();
       map.current = null;
+      marker.current = null;
     };
     // The map is made once per area.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [box.s, box.w, box.n, box.e]);
+
+  // The pin follows its state (when it is sent back to the middle, or a new area opens).
+  useEffect(() => {
+    marker.current?.setLngLat([pin.lon, pin.lat]);
+  }, [pin.lat, pin.lon, box.s, box.w, box.n, box.e]);
+
+  // Place names with their distance from the pin.
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const apply = () => {
+      const src = m.getSource('places') as maplibregl.GeoJSONSource | undefined;
+      src?.setData({
+        type: 'FeatureCollection',
+        features: places.map((p) => ({ type: 'Feature', properties: { label: placeLabel(p.name, p.km) }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })),
+      });
+    };
+    if (m.isStyleLoaded()) apply();
+    else m.once('load', apply);
+  }, [places, placeLabel, box.s, box.w, box.n, box.e]);
 
   useEffect(() => {
     const m = map.current;
@@ -79,6 +144,11 @@ export function AreaMap({ box, waterLabel, fitLabel, attribution, label }: Props
         <button type="button" className="chip-btn" onClick={() => map.current?.fitBounds(bounds, { padding: 40 })}>
           {fitLabel}
         </button>
+        {moved && (
+          <button type="button" className="chip-btn" onClick={onReset}>
+            {resetLabel}
+          </button>
+        )}
       </div>
     </div>
   );

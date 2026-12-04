@@ -1,10 +1,14 @@
 // Words for the area report (pages/Area.tsx): its parts, the answers and every fact behind them.
 
 import type { CropId, Level, Risk, Why } from '../data/areaVerdict';
+import type { Compass } from '../data/areaPlaces';
 import type { LandClass } from '../data/fireCause';
 import { useI18n } from './I18n';
 
 type N = (n: number, digits?: number) => string;
+
+const ukDirs: Record<Compass, string> = { n: 'пн', ne: 'пн.-сх.', e: 'сх.', se: 'пд.-сх.', s: 'пд', sw: 'пд.-зх.', w: 'зх.', nw: 'пн.-зх.' };
+const enDirs: Record<Compass, string> = { n: 'N', ne: 'NE', e: 'E', se: 'SE', s: 'S', sw: 'SW', w: 'W', nw: 'NW' };
 
 const ukWhy = (w: Why, nf: N): string => {
   const v = w.v ?? {};
@@ -127,17 +131,17 @@ const ukWhy = (w: Why, nf: N): string => {
     case 'wildfire':
       return `Часті пожежі в лісі чи степу поруч (~${n('perYear')} днів на рік).`;
     case 'villageNear':
-      return `Поруч населений пункт ${v.name} (${n('km', 1)} км): магазини, школа, світло.`;
+      return `Поруч населений пункт ${v.name} — ${n('km', 1)} км на ${ukDirs[v.dir as Compass]} від центру ділянки: магазини, школа, світло.`;
     case 'villageAt':
-      return `Найближчий населений пункт — ${v.name}, ${n('km')} км.`;
+      return `Найближчий населений пункт — ${v.name}, ${n('km')} км на ${ukDirs[v.dir as Compass]} від центру ділянки.`;
     case 'remote':
-      return `Далеко від людей: найближчий населений пункт ${v.name} за ${n('km')} км — світло, воду й дорогу доведеться тягнути самому.`;
+      return `Далеко від людей: найближчий населений пункт ${v.name} за ${n('km')} км на ${ukDirs[v.dir as Compass]} від центру ділянки — світло, воду й дорогу доведеться тягнути самому.`;
     case 'noRoad':
-      return 'Немає великої дороги ближче 5 км.';
+      return 'Немає великої дороги ближче 5 км від центру ділянки.';
     case 'road':
-      return Number(v.km) === 0 ? 'Через ділянку проходить дорога.' : `Дорога за ${n('km', 1)} км.`;
+      return Number(v.crosses) ? `Через ділянку проходить дорога; від центру — ${n('km', 1)} км.` : `Дорога за ${n('km', 1)} км від центру ділянки.`;
     case 'power':
-      return Number(v.km) === 0 ? 'Через ділянку проходить лінія електропередачі.' : `Лінія електропередачі за ${n('km', 1)} км.`;
+      return Number(v.crosses) ? `Через ділянку проходить лінія електропередачі; від центру — ${n('km', 1)} км.` : `Лінія електропередачі за ${n('km', 1)} км від центру ділянки.`;
     case 'permafrost':
       return `Середня температура року ${n('t')} °C — мерзлота, будинок потребує особливого фундаменту.`;
     case 'harshWinter':
@@ -306,17 +310,17 @@ const enWhy = (w: Why, nf: N): string => {
     case 'wildfire':
       return `Frequent forest or steppe fires around (~${n('perYear')} days a year).`;
     case 'villageNear':
-      return `${v.name} is near (${n('km', 1)} km): shops, a school, power.`;
+      return `${v.name} is near — ${n('km', 1)} km ${enDirs[v.dir as Compass]} from the middle of the area: shops, a school, power.`;
     case 'villageAt':
-      return `The nearest settlement is ${v.name}, ${n('km')} km away.`;
+      return `The nearest settlement is ${v.name}, ${n('km')} km ${enDirs[v.dir as Compass]} from the middle of the area.`;
     case 'remote':
-      return `Far from people: the nearest settlement, ${v.name}, is ${n('km')} km away — power, water and a road would have to be brought in.`;
+      return `Far from people: the nearest settlement, ${v.name}, is ${n('km')} km ${enDirs[v.dir as Compass]} from the middle of the area — power, water and a road would have to be brought in.`;
     case 'noRoad':
-      return 'No main road within 5 km.';
+      return 'No main road within 5 km of the middle of the area.';
     case 'road':
-      return Number(v.km) === 0 ? 'A road runs through the area.' : `A road ${n('km', 1)} km away.`;
+      return Number(v.crosses) ? `A road runs through the area; ${n('km', 1)} km from the middle.` : `A road ${n('km', 1)} km from the middle of the area.`;
     case 'power':
-      return Number(v.km) === 0 ? 'A power line runs through the area.' : `A power line ${n('km', 1)} km away.`;
+      return Number(v.crosses) ? `A power line runs through the area; ${n('km', 1)} km from the middle.` : `A power line ${n('km', 1)} km from the middle of the area.`;
     case 'permafrost':
       return `A yearly mean of ${n('t')} °C — frozen ground; a house needs a special foundation.`;
     case 'harshWinter':
@@ -432,7 +436,7 @@ const uk = {
     humus: 'органічного вуглецю в ґрунті (0–30 см)',
     soilType: 'тип ґрунту',
     fires: 'днів із пожежею на рік (оцінка)',
-    village: (name: string) => `до населеного пункту ${name}`,
+    village: (name: string) => `до населеного пункту ${name} (від центру)`,
     water: 'ділянки бувало під водою (1984–2021)',
     green: 'зелень улітку (NDVI, 0–1)',
     density: 'людей на км² (2020)',
@@ -504,6 +508,16 @@ const uk = {
   peopleTitle: 'Люди, дороги, світло',
   places: 'Населені пункти поруч',
   inside: 'на ділянці',
+  dirs: ukDirs,
+  fromPin: (name: string, km: string, dir: string) => `${name} — ${km} км на ${dir}`,
+  pinNote: 'Відстані — від шпильки на знімку; перетягніть її на свою точку.',
+  pinNoteMoved: 'Відстані — від шпильки, яку ви перетягнули.',
+  roadFromPin: (km: string) => `Найближча велика дорога — ${km} км від шпильки.`,
+  noRoadFromPin: 'Великої дороги поруч зі шпилькою на карті OpenStreetMap немає.',
+  powerFromPin: (km: string) => `Найближча лінія електропередачі — ${km} км від шпильки.`,
+  pinLabel: 'Шпилька: перетягніть її на свою точку',
+  pinReset: 'Повернути в центр',
+  placeLabel: (name: string, km: string) => `${name} · ${km} км`,
   noPlaces: 'У межах 35 км від ділянки на карті OpenStreetMap немає населених пунктів.',
   warTitle: 'Безпека (війна)',
   warNone: 'Ділянка не була під окупацією (дані DeepState з 2022 року).',
@@ -569,7 +583,7 @@ const enWords: Words = {
     humus: 'organic carbon in the soil (0–30 cm)',
     soilType: 'soil type',
     fires: 'days with fire a year (estimate)',
-    village: (name) => `to ${name}`,
+    village: (name) => `to ${name} (from the middle)`,
     water: 'of the area was under water at times (1984–2021)',
     green: 'summer greenness (NDVI, 0–1)',
     density: 'people per km² (2020)',
@@ -630,6 +644,16 @@ const enWords: Words = {
   peopleTitle: 'People, roads, power',
   places: 'Settlements nearby',
   inside: 'in the area',
+  dirs: enDirs,
+  fromPin: (name, km, dir) => `${name} — ${km} km ${dir}`,
+  pinNote: 'Distances are from the pin on the picture; drag it to your own spot.',
+  pinNoteMoved: 'Distances are from the pin you dragged.',
+  roadFromPin: (km) => `The nearest main road is ${km} km from the pin.`,
+  noRoadFromPin: 'No main road near the pin on the OpenStreetMap map.',
+  powerFromPin: (km) => `The nearest power line is ${km} km from the pin.`,
+  pinLabel: 'Pin: drag it to your own spot',
+  pinReset: 'Back to the middle',
+  placeLabel: (name, km) => `${name} · ${km} km`,
   noPlaces: 'OpenStreetMap has no settlement within 35 km of the area.',
   warTitle: 'Safety (the war)',
   warNone: 'The area was not occupied (DeepState data since 2022).',

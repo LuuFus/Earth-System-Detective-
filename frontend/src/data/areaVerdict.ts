@@ -4,7 +4,8 @@
 // facts behind it; where a fact is missing the answer says the data is short instead of guessing.
 
 import type { LandClass } from './fireCause';
-import { lowOverRiver, type AreaFacts, type Climate } from './area';
+import { centre, lowOverRiver, type AreaFacts, type Climate } from './area';
+import { bearingDeg, compass } from './areaPlaces';
 import type { Soil } from './soil';
 
 export type Level = 'good' | 'fair' | 'poor' | 'unknown';
@@ -307,20 +308,23 @@ export function houseVerdict(f: AreaFacts): Verdict {
     fair = true;
     why.push({ k: 'wildfire', sign: -1, v: { perYear: fire.perYear } });
   }
+  // Distances here are from the middle of the box: the verdict describes the area, not a pin.
   const place = f.osm?.places[0];
   if (place) {
-    if (place.km <= 3 || place.inside) why.push({ k: 'villageNear', sign: 1, v: { name: place.name, km: Math.round(place.km * 10) / 10 } });
+    const dir = compass(bearingDeg(centre(f.box), place));
+    if (place.km <= 3 || place.inside) why.push({ k: 'villageNear', sign: 1, v: { name: place.name, km: Math.round(place.km * 10) / 10, dir } });
     else if (place.km > 15) {
       fair = true;
-      why.push({ k: 'remote', sign: -1, v: { name: place.name, km: Math.round(place.km) } });
-    } else why.push({ k: 'villageAt', sign: 0, v: { name: place.name, km: Math.round(place.km) } });
+      why.push({ k: 'remote', sign: -1, v: { name: place.name, km: Math.round(place.km), dir } });
+    } else why.push({ k: 'villageAt', sign: 0, v: { name: place.name, km: Math.round(place.km), dir } });
   }
   if (f.osm?.linesKnown) {
-    if (f.osm.roadKm === null || f.osm.roadKm > 5) {
+    const { roadKm, powerKm, roadCrosses, powerCrosses } = f.osm;
+    if (!roadCrosses && (roadKm === null || roadKm > 5)) {
       fair = true;
       why.push({ k: 'noRoad', sign: -1 });
-    } else why.push({ k: 'road', sign: 1, v: { km: Math.round(f.osm.roadKm * 10) / 10 } });
-    if (f.osm.powerKm !== null && f.osm.powerKm <= 3) why.push({ k: 'power', sign: 1, v: { km: Math.round(f.osm.powerKm * 10) / 10 } });
+    } else why.push({ k: 'road', sign: 1, v: { km: Math.round((roadKm ?? 0) * 10) / 10, crosses: roadCrosses ? 1 : 0 } });
+    if (powerCrosses || (powerKm !== null && powerKm <= 3)) why.push({ k: 'power', sign: 1, v: { km: Math.round((powerKm ?? 0) * 10) / 10, crosses: powerCrosses ? 1 : 0 } });
   }
   const c = f.climate;
   if (c) {
