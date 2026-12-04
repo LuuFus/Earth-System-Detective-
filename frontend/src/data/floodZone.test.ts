@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { checkedRiverKm, floodPaint, gswClass, lowestAround, recolorGsw, terrariumHeight, tileLatLon, tilePixelAt } from './floodZone';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { checkedRiverKm, floodPaint, gswClass, lowestAround, paintFailure, recolorGsw, terrariumHeight, tileLatLon, tilePixelAt, tilePixels } from './floodZone';
 
 /** A height as a Terrarium pixel (the inverse of terrariumHeight). */
 const terrarium = (h: number): [number, number, number, number] => {
@@ -105,5 +105,31 @@ describe('checkedRiverKm', () => {
   });
   it('follows the padding', () => {
     expect(checkedRiverKm(46.7, 0.2)).toBeCloseTo(15.27, 2);
+  });
+});
+
+describe('paintFailure', () => {
+  it('names the painted layer whose tiles failed', () => {
+    expect(paintFailure({ sourceId: 'zone', error: new Error('HTTP 500') })).toBe('zone');
+    expect(paintFailure({ sourceId: 'flood', error: new Error('Failed to fetch') })).toBe('flood');
+  });
+  it('leaves other sources and source-less errors to the console', () => {
+    expect(paintFailure({ sourceId: 's2', error: new Error('HTTP 500') })).toBeNull();
+    expect(paintFailure({ error: new Error('style') })).toBeNull();
+  });
+  it('does not count a tile the map cancelled itself', () => {
+    expect(paintFailure({ sourceId: 'flood', error: new DOMException('aborted', 'AbortError') })).toBeNull();
+  });
+});
+
+describe('tilePixels', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('reads a missing tile (404) as no tile, to be drawn clear', async () => {
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
+    await expect(tilePixels('https://example.test/1/2/3.png')).resolves.toBeNull();
+  });
+  it('fails on any other bad answer, so the map can say the picture is not complete', async () => {
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 503 }));
+    await expect(tilePixels('https://example.test/1/2/3.png')).rejects.toThrow('503');
   });
 });

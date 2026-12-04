@@ -10,20 +10,22 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
 import type { Box } from '../data/area';
 import type { LatLon, Route } from '../data/areaPlaces';
-import type { Bed } from '../data/floodZone';
+import { paintFailure, type Bed } from '../data/floodZone';
 import { dropFloodBed, keepFloodBed, registerAreaProtocols } from './map/areaProtocols';
 
 type MapPlace = { name: string; lat: number; lon: number; km: number };
 type Props = {
   box: Box;
-  /** The flood zone's button and its legend: water nearly always, water at times, and the source. */
-  zoneText: { button: string; always: string; sometimes: string; source: string };
+  /** The flood zone's button and its legend: water nearly always, water at times, the source, and what to say when its tiles did not load. */
+  zoneText: { button: string; always: string; sometimes: string; source: string; failed: string };
   /** The river bed with its heights (from the tiles the slider paints with) when a river is within 10 km; null: no slider. */
   floodBed: Bed[] | null;
   /** The slider's label for N metres. */
   riseLabel: (m: number) => string;
   /** Under the slider, how rough it is; without one, why there is none. */
   floodNote: string;
+  /** Under the slider when the height tiles did not load (the painted water is then not all of it). */
+  riseFailed: string;
   fitLabel: string;
   attribution: string;
   label: string;
@@ -59,17 +61,22 @@ const boxOutline = (b: Box) => ({
   geometry: { type: 'LineString' as const, coordinates: [[b.w, b.s], [b.e, b.s], [b.e, b.n], [b.w, b.n], [b.w, b.s]] },
 });
 
-export function AreaMap({ box, zoneText, floodBed, riseLabel, floodNote, fitLabel, attribution, label, pin, onPin, places, pinLabel, resetLabel, placeLabel, moved, onReset, route, outline, burns, burnsLabel, focus }: Props) {
+export function AreaMap({ box, zoneText, floodBed, riseLabel, floodNote, riseFailed, fitLabel, attribution, label, pin, onPin, places, pinLabel, resetLabel, placeLabel, moved, onReset, route, outline, burns, burnsLabel, focus }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
-  // The newest values for the long-lived map and marker handlers.
-  const latest = useRef({ pin, onPin });
-  latest.current = { pin, onPin };
   const [zone, setZone] = useState(false);
   // The slider moves `draft` at once (its label follows); the map is painted for `rise` once it rests.
   const [draft, setDraft] = useState(0);
   const [rise, setRise] = useState(0);
+  // What each painted layer shows now: the area for the zone (a new area is a new map), and the area
+  // and the rise for the "+N m" water (a new rise is new tiles; the bed changes only with the area).
+  // A failure is kept with what was shown, so new tiles start clean.
+  const shown = { zone: [box.s, box.w, box.n, box.e].join(','), flood: `${[box.s, box.w, box.n, box.e].join(',')}|${rise}` };
+  const [failed, setFailed] = useState<{ zone: string | null; flood: string | null }>({ zone: null, flood: null });
+  // The newest values for the long-lived map and marker handlers.
+  const latest = useRef({ pin, onPin, shown });
+  latest.current = { pin, onPin, shown };
   const [showBurns, setShowBurns] = useState(true);
   const bounds: [[number, number], [number, number]] = [
     [box.w, box.s],
@@ -141,6 +148,13 @@ export function AreaMap({ box, zoneText, floodBed, riseLabel, floodNote, fitLabe
     map.current = m;
     m.once('load', () => {
       loadedMaps.add(m);
+    });
+    // A painted layer whose tiles failed says so (a blank zone or no blue water would read as "no
+    // water"). Every error still goes to the console, as MapLibre does when nobody listens.
+    m.on('error', (e) => {
+      console.error(e.error);
+      const which = paintFailure(e);
+      if (which) setFailed((f) => ({ ...f, [which]: latest.current.shown[which] }));
     });
     // The pin: drag it and the distances follow it.
     const pinMarker = new maplibregl.Marker({ draggable: true, color: '#ff5a36' }).setLngLat([latest.current.pin.lon, latest.current.pin.lat]).addTo(m);
@@ -284,6 +298,7 @@ export function AreaMap({ box, zoneText, floodBed, riseLabel, floodNote, fitLabe
                 {zoneText.sometimes}
               </li>
               <li className="area-map__legend-source">{zoneText.source}</li>
+              {failed.zone === shown.zone && <li className="area-map__legend-warn">{zoneText.failed}</li>}
             </ul>
           )}
         </div>
@@ -299,6 +314,7 @@ export function AreaMap({ box, zoneText, floodBed, riseLabel, floodNote, fitLabe
           </label>
         ) : null}
         <p className="note">{floodNote}</p>
+        {floodBed?.length && rise > 0 && failed.flood === shown.flood ? <p className="note note--warn">{riseFailed}</p> : null}
       </div>
     </div>
   );

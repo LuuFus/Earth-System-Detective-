@@ -135,10 +135,15 @@ export function floodPaint(dem: Uint8ClampedArray, tile: Tile, bed: Bed[], rise:
 
 let canvas: HTMLCanvasElement | null = null;
 
-/** A tile image's pixels (RGBA); null when the server has no such tile. Browser only. */
+/**
+ * A tile image's pixels (RGBA); null when the server has no such tile (404: GSW has none where water
+ * was never seen). Any other bad answer throws, so the map can say its picture is not complete.
+ * Browser only (a canvas), past the answer's status.
+ */
 export async function tilePixels(url: string, signal?: AbortSignal): Promise<ImageData | null> {
   const r = await fetch(url, { signal });
-  if (!r.ok) return null;
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
   const img = await createImageBitmap(await r.blob());
   canvas ??= document.createElement('canvas');
   canvas.width = img.width;
@@ -147,6 +152,16 @@ export async function tilePixels(url: string, signal?: AbortSignal): Promise<Ima
   ctx.drawImage(img, 0, 0);
   img.close();
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/**
+ * Which painted layer of the area map a map error belongs to: "zone" (the water tiles) or "flood"
+ * (the height tiles), from the error's source id. Null for other sources, and for a tile the map
+ * cancelled itself (moved away or asked for new tiles), which is no failure.
+ */
+export function paintFailure(e: { sourceId?: string; error?: { name?: string } }): 'zone' | 'flood' | null {
+  if (e.error?.name === 'AbortError') return null;
+  return e.sourceId === 'zone' || e.sourceId === 'flood' ? e.sourceId : null;
 }
 
 /**

@@ -8412,6 +8412,10 @@ a.chip-btn {
 .area-map__legend .area-map__legend-source {
   color: var(--text-3);
 }
+.area-map__legend .area-map__legend-warn {
+  max-width: 260px;
+  color: #ffb020;
+}
 /* The same colours as the painted tiles (data/floodZone.ts). */
 .area-map__swatch {
   flex: none;

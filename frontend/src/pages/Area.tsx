@@ -373,9 +373,9 @@ export default function Area() {
       </ul>
     );
   })();
-  // Under the slider, or why there is none. "No river" says only how far was searched (whole km,
-  // at the area's pole-ward edge, where the east-west reach is shortest); the slider itself shows
-  // for a river up to 10 km away, which may be found farther north or south.
+  // Under the slider, or why there is none. "No river" says only how far from the area's edges was
+  // searched (whole km, at its pole-ward edge, where the east-west reach is shortest); the slider
+  // itself shows for a river up to 10 km away, which may be found farther north or south.
   const riverNote =
     riverBed.state === 'ok'
       ? t.rise.note
@@ -412,6 +412,7 @@ export default function Area() {
             floodBed={riverBed.bed}
             riseLabel={(m) => t.rise.label(nf(m))}
             floodNote={riverNote}
+            riseFailed={t.rise.tilesFailed}
             fitLabel={t.mapFit}
             attribution={t.attribution}
             label={t.mapTitle}

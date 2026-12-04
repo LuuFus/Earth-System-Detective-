@@ -42,7 +42,8 @@ export function registerAreaProtocols(): void {
 
   maplibregl.addProtocol('gswzone', async (params, ctrl) => {
     const t = parseTile(params.url);
-    // The server has no tile where water was never seen.
+    // The server has no tile (404) where water was never seen: a clear tile. Other failures throw,
+    // and the map's "error" event tells the user (AreaMap).
     const img = await tilePixels(`${GSW}/${t.z}/${t.x}/${t.y}.png`, ctrl.signal);
     if (!img) return CLEAR();
     ctrl.signal.throwIfAborted();
