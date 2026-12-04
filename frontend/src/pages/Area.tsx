@@ -322,7 +322,7 @@ export default function Area() {
     : [];
   const fireLines = (allFires ?? []).slice(0, 10).map((x) => t.factsFire(x.start, x.end, x.ha !== null ? num(x.ha) : null));
   const routeData = lookup.route?.route;
-  const routeFact = routeData && routeData.source !== 'straight' && fromPin[0] ? t.factsRoute(nf(routeData.km, 1), routeData.minutes, fromPin[0].name) : '';
+  const routeFact = routeData && routeData.source !== 'straight' && fromPin[0] ? t.factsRoute(t.fromWho(dragged?.key === boxKey), nf(routeData.km, 1), routeData.minutes, fromPin[0].name) : '';
   const outlineFact = lookup.outline && lookup.outline.found !== 'failed' && lookup.outline.found ? t.factsOutline(lookup.outline.found.name) : '';
 
   // Everything the page says, as text: what Gemini is told.
@@ -335,7 +335,7 @@ export default function Area() {
     `${t.flood[flood.risk]}. ${flood.why.map(why).join(' ')}`,
     f.climate ? t.climateText(nf(f.climate.rain), nf(f.climate.temp, 1), f.climate.growingMonths, nf(f.climate.frostDays), nf(f.climate.hottest), nf(f.climate.coldest), nf(f.climate.recordHot), nf(f.climate.recordCold)) : '',
     `${t.fire[fire.risk]}. ${fire.why.map(why).join(' ')}`,
-    `${t.places}: ${(f.osm?.places ?? []).map((p) => `${p.name} ${nf(p.km, 1)} km`).join(', ')}`,
+    `${t.places} (${t.fromWho(false).toLowerCase()}): ${(f.osm?.places ?? []).map((p) => `${p.name} ${nf(p.km, 1)} km`).join(', ')}`,
     `${t.house} ${t.levels.house[house.level]}. ${house.why.map(why).join(' ')}`,
     `${t.farm} ${t.levels.farm[farm.level]}. ${farm.why.map(why).join(' ')}`,
     `${t.crops}: ${crops.map((c) => `${t.cropNames[c.id]}${c.water ? ` ${t.water}` : ''}`).join(', ')}`,
