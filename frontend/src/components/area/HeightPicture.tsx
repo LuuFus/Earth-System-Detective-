@@ -4,7 +4,7 @@
 // standing on the sea line at the same scale. Nothing is guessed: with no river level there is no river
 // line and no bands.
 
-import { pickReference, REF_M } from '../../data/heightRefs';
+import { pickReference, REF_M, riverLabelPos } from '../../data/heightRefs';
 import { useI18n } from '../../i18n/I18n';
 import { useAreaText } from '../../i18n/area';
 
@@ -42,11 +42,10 @@ export function HeightPicture({ min, max, river, riverPending = false, rise }: H
   const maxY = y(max);
   const minY = Math.min(y(min), baseY);
   const rangeTop = Math.min(maxY, minY - 2);
-  const range = t.range(nf(min), nf(max), min < 0);
+  const range = nf(min) === nf(max) ? nf(min) : t.range(nf(min), nf(max), min < 0);
   const refLabel = t.refs[ref];
   const riverY = river === null ? 0 : y(river);
-  // The river label goes beside the ground when it would sit on the sea label.
-  const riverNearSea = river !== null && Math.abs(riverY - y0) < 13;
+  const riverLabel = riverLabelPos(riverY, y0);
 
   return (
     <figure className="area-height-pic">
@@ -63,7 +62,7 @@ export function HeightPicture({ min, max, river, riverPending = false, rise }: H
         {river !== null && (
           <>
             <line className="area-height-pic__river" x1="0" x2={W} y1={riverY} y2={riverY} />
-            <text className="area-height-pic__txt" x={riverNearSea ? 170 : 4} y={riverNearSea ? riverY + 11 : riverY - 3}>
+            <text className="area-height-pic__txt" x={riverLabel.x} y={riverLabel.y}>
               {t.river(nf(river))}
             </text>
             {BANDS.filter((b) => riverY - y(river + b) >= 9).map((b) => (
@@ -81,9 +80,9 @@ export function HeightPicture({ min, max, river, riverPending = false, rise }: H
             )}
           </>
         )}
-        <rect className="area-height-pic__land" x="96" y={maxY} width="64" height={Math.max(baseY - maxY, 2)} />
-        <rect className="area-height-pic__ground" x="96" y={rangeTop} width="64" height={minY - rangeTop} />
-        <text className="area-height-pic__txt" x="128" y={Math.max(rangeTop - 5, 11)} textAnchor="middle">
+        <rect className="area-height-pic__land" x="110" y={maxY} width="64" height={Math.max(baseY - maxY, 2)} />
+        <rect className="area-height-pic__ground" x="110" y={rangeTop} width="64" height={minY - rangeTop} />
+        <text className="area-height-pic__txt" x="142" y={Math.max(rangeTop - 5, 11)} textAnchor="middle">
           {t.ground(range)}
         </text>
         <rect className="area-height-pic__ref" x="250" y={y(refH)} width="40" height={Math.max(y0 - y(refH), 2)} />
