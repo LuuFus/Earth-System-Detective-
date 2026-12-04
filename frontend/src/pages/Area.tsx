@@ -426,7 +426,7 @@ export default function Area() {
               {effis === null && <p className="note note--warn">{t.fires.effisDown}</p>}
               {effis && effis.missing.length > 0 && <p className="note note--warn">{t.fires.effisMissing}</p>}
               {effis?.truncated && <p className="note note--warn">{t.fires.effisTruncated}</p>}
-              {allFires.length ? <FireList fires={allFires} places={osmPlaces ?? []} onShow={showFire} /> : <p className="note">{t.fires.none}</p>}
+              {allFires.length ? <FireList fires={allFires} places={osmPlaces ?? []} country={country} onShow={showFire} /> : <p className="note">{t.fires.none}</p>}
               <p className="note">{t.fires.note}</p>
             </>
           )}

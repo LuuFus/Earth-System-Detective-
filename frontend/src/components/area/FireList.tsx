@@ -8,9 +8,13 @@ import type { Place } from '../../data/area';
 import { byYear, burnSpan, pickCause, type AreaFire, type BurnSpan } from '../../data/areaFires';
 import { placesFrom } from '../../data/areaPlaces';
 import { fireReport, type FireReport } from '../../data/fireFacts';
+import { findFireNews, GeminiError, getGeminiKey, type FireNewsQuery, type NewsAnswer } from '../../data/gemini';
 import { useAreaText } from '../../i18n/area';
 import { useFireCauseText } from '../../i18n/fireCause';
 import { useI18n } from '../../i18n/I18n';
+
+/** The news answer of one fire card: running, failed (with the words to show) or done. */
+type News = { status: 'loading' } | { status: 'error'; message: string } | { status: 'done'; answer: NewsAnswer };
 
 type Detail = { status: 'loading' } | { status: 'done'; span: BurnSpan | null; report: FireReport | null };
 
@@ -59,15 +63,36 @@ function useFireDetails(fires: AreaFire[], lang: 'uk' | 'en') {
   return { details, load };
 }
 
-export function FireList({ fires, places, onShow }: { fires: AreaFire[]; places: Place[]; onShow: (id: string) => void }) {
+export function FireList({ fires, places, country, onShow }: { fires: AreaFire[]; places: Place[]; country: string | null; onShow: (id: string) => void }) {
   const t = useAreaText();
   const { lang } = useI18n();
   const years = byYear(fires);
   const { details, load } = useFireDetails(fires, lang);
   const [open, setOpen] = useState<Set<number>>(new Set());
+  // News per fire id, kept here so a card keeps its answer when the list folds and unfolds.
+  const [news, setNews] = useState<Record<string, News>>({});
+  const asking = useRef(new Set<string>());
   const locale = lang === 'uk' ? 'uk-UA' : 'en-GB';
   const dayWord = (n: number) => t.fires.dayWord[new Intl.PluralRules(locale).select(n)];
   const monthName = (m: number) => new Date(Date.UTC(2000, m - 1, 1)).toLocaleDateString(locale, { month: 'long', timeZone: 'UTC' });
+
+  /** One request per click; the key is read now, as it may have been saved after the page loaded. */
+  const findNews = async (id: string, q: FireNewsQuery) => {
+    const key = getGeminiKey();
+    if (!key || asking.current.has(id)) return;
+    asking.current.add(id);
+    setNews((n) => ({ ...n, [id]: { status: 'loading' } }));
+    try {
+      const answer = await findFireNews(key, q, lang);
+      setNews((n) => ({ ...n, [id]: { status: 'done', answer } }));
+    } catch (e) {
+      const kind = e instanceof GeminiError ? e.kind : 'other';
+      const message = kind === 'other' ? `${t.errors.other}: ${e instanceof Error ? e.message : String(e)}` : t.errors[kind];
+      setNews((n) => ({ ...n, [id]: { status: 'error', message } }));
+    } finally {
+      asking.current.delete(id);
+    }
+  };
 
   return (
     <div className="area-fires">
@@ -77,7 +102,7 @@ export function FireList({ fires, places, onShow }: { fires: AreaFire[]; places:
           <section key={year} className="area-year" aria-label={String(year)}>
             <h4 className="area-year__h">{year}</h4>
             {shown.map((f) => (
-              <FireCard key={f.id} fire={f} places={places} detail={details[f.id]} onAsk={() => void load(f)} onShow={() => onShow(f.id)} />
+              <FireCard key={f.id} fire={f} places={places} country={country} detail={details[f.id]} news={news[f.id]} onAsk={() => void load(f)} onNews={(q) => void findNews(f.id, q)} onShow={() => onShow(f.id)} />
             ))}
             {big.length > BIG_PER_YEAR && (
               <button type="button" className="chip-btn" onClick={() => setOpen((o) => new Set(o.has(year) ? [...o].filter((y) => y !== year) : [...o, year]))}>
@@ -92,7 +117,25 @@ export function FireList({ fires, places, onShow }: { fires: AreaFire[]; places:
   );
 }
 
-function FireCard({ fire, places, detail, onAsk, onShow }: { fire: AreaFire; places: Place[]; detail: Detail | undefined; onAsk: () => void; onShow: () => void }) {
+function FireCard({
+  fire,
+  places,
+  country,
+  detail,
+  news,
+  onAsk,
+  onNews,
+  onShow,
+}: {
+  fire: AreaFire;
+  places: Place[];
+  country: string | null;
+  detail: Detail | undefined;
+  news: News | undefined;
+  onAsk: () => void;
+  onNews: (q: FireNewsQuery) => void;
+  onShow: () => void;
+}) {
   const t = useAreaText();
   const c = useFireCauseText();
   const { lang } = useI18n();
@@ -107,6 +150,18 @@ function FireCard({ fire, places, detail, onAsk, onShow }: { fire: AreaFire; pla
   };
   const dayWord = (n: number) => t.fires.dayWord[new Intl.PluralRules(locale).select(n)];
   const done = detail?.status === 'done' ? detail : null;
+  // The key can be saved in the answers section after this card appeared, so it is read again
+  // whenever the visitor comes back from the link and when the page returns to the tab.
+  const [hasKey, setHasKey] = useState(() => getGeminiKey() !== '');
+  useEffect(() => {
+    const refresh = () => setHasKey(getGeminiKey() !== '');
+    window.addEventListener('focus', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
   const span = done?.span ?? null;
 
   const landName = (() => {
@@ -186,8 +241,66 @@ function FireCard({ fire, places, detail, onAsk, onShow }: { fire: AreaFire; pla
         <button type="button" className="chip-btn" onClick={onShow}>
           {t.fires.show}
         </button>
+        {/* No key saved yet: the link goes to the place on the page where it is entered. */}
+        {hasKey ? (
+          <button
+            type="button"
+            className="chip-btn"
+            disabled={news?.status === 'loading'}
+            onClick={() =>
+              onNews({
+                // The nearest settlement names the place; without one, the coordinates do.
+                place: near ? near.name : `${fire.lat.toFixed(2)}, ${fire.lon.toFixed(2)}`,
+                country,
+                start: span?.first ?? fire.start,
+                end: span?.last ?? fire.end,
+                ha: fire.ha,
+              })
+            }
+          >
+            {t.fires.news.find}
+          </button>
+        ) : (
+          <a className="chip-btn" href="#area-ask" onClick={() => setHasKey(getGeminiKey() !== '')}>
+            {t.fires.news.needKey}
+          </a>
+        )}
         <span className="note">{fire.source === 'effis' ? t.fires.sourceEffis : t.fires.sourceFirms}</span>
       </div>
+      {news?.status === 'loading' && <p className="note area-wait">{t.fires.news.searching}</p>}
+      {news?.status === 'error' && <p className="note note--warn">{news.message}</p>}
+      {news?.status === 'done' && <NewsBlock answer={news.answer} />}
     </article>
+  );
+}
+
+/** The AI summary with its label, the links Google gave as sources and Google's own search chips. */
+function NewsBlock({ answer }: { answer: NewsAnswer }) {
+  const t = useAreaText();
+  return (
+    <div className="area-ask__answer area-news" aria-live="polite">
+      <p className="note">{t.fires.news.label}</p>
+      {answer.links.length === 0 ? (
+        // No pages behind it: the model's words are not shown as news.
+        <p>{t.fires.news.noLinks}</p>
+      ) : (
+        <>
+          {answer.text.split(/\n+/).filter((p) => p.trim()).map((p, i) => <p key={i}>{p.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^\s*[-*]\s+/, '• ')}</p>)}
+          <p className="note">{t.fires.news.sources}</p>
+          <ul className="area-news__links">
+            {answer.links.map((l) => (
+              <li key={l.uri}>
+                <a href={l.uri} target="_blank" rel="noreferrer">
+                  {l.domain} ↗
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {/* Google's terms: its search suggestions are shown as given, isolated in a sandboxed frame. */}
+      {answer.suggestions && <iframe className="area-news__chips" title={t.fires.news.suggestions} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={answer.suggestions} />}
+      <p className="note">{t.fires.news.by(answer.model)}</p>
+    </div>
   );
 }
