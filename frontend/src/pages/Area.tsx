@@ -8,7 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AreaMap } from '../components/AreaMap';
 import { TopBar } from '../components/TopBar';
 import { boxSize, boxText, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFacts, type AreaPart, type Box } from '../data/area';
-import { nearestOnLines, placesFrom, type LatLon } from '../data/areaPlaces';
+import { coveredKm, nearestOnLines, placesFrom, type LatLon } from '../data/areaPlaces';
 import { cropsFor, farmVerdict, fertility, fireRisk, floodRisk, houseVerdict, solarVerdict, terrain, type Level, type Risk, type Why } from '../data/areaVerdict';
 import { askGemini, GeminiError, getGeminiKey, setGeminiKey } from '../data/gemini';
 import { soilType } from '../data/soil';
@@ -59,7 +59,7 @@ export default function Area() {
   const boxKey = box ? boxText(box) : '';
   const [dragged, setDragged] = useState<{ key: string; p: LatLon } | null>(null);
   const pin = dragged?.key === boxKey ? dragged.p : box ? centre(box) : { lat: 0, lon: 0 };
-  const osmPlaces = facts.osm?.places;
+  const osmPlaces = facts.osm?.placesAll;
   const fromPin = useMemo(() => placesFrom(osmPlaces ?? [], { lat: pin.lat, lon: pin.lon }), [osmPlaces, pin.lat, pin.lon]);
   useEffect(() => {
     document.title = `${title} · Earth System Detective`;
@@ -147,12 +147,24 @@ export default function Area() {
   const pinLines = (() => {
     if (!f.osm || dragged?.key !== boxKey) return reasons(house.why.filter((w) => ['road', 'noRoad', 'power'].includes(w.k)));
     if (!f.osm.linesKnown) return null;
+    // Roads were read only up to 0.06 degrees around the box: a line is only called absent within that reach.
+    const reach = coveredKm(box, 0.06, pin);
+    if (reach < 1) return <p className="note">{t.linesNotChecked}</p>;
     const road = nearestOnLines(f.osm.roads, pin);
     const line = nearestOnLines(f.osm.power, pin);
+    const reachText = nf(Math.floor(reach), 0);
     return (
       <ul className="area-why">
-        <li className={`area-why__item area-why__item--${road ? 'plus' : 'minus'}`}>{road ? t.roadFromPin(km1(road.km)) : t.noRoadFromPin}</li>
-        {line && <li className="area-why__item area-why__item--plus">{t.powerFromPin(km1(line.km))}</li>}
+        {road && road.km <= reach ? (
+          <li className="area-why__item area-why__item--plus">{t.roadFromPin(km1(road.km))}</li>
+        ) : (
+          <li className="area-why__item area-why__item--minus">{t.noRoadFromPin(reachText)}</li>
+        )}
+        {line && line.km <= reach ? (
+          <li className="area-why__item area-why__item--plus">{t.powerFromPin(km1(line.km))}</li>
+        ) : (
+          <li className="area-why__item area-why__item--neutral">{t.noPowerFromPin(reachText)}</li>
+        )}
       </ul>
     );
   })();
@@ -334,14 +346,14 @@ export default function Area() {
                 {fromPin.length ? (
                   <ul className="area-places">
                     {fromPin.slice(0, 8).map((p) => (
-                      <li key={`${p.name}${p.lat}`}>{t.fromPin(p.name, nf(p.km, p.km < 10 ? 1 : 0), t.dirs[p.dir])}</li>
+                      <li key={`${p.name}${p.lat}`}>{dragged?.key !== boxKey && p.inside ? `${p.name} — ${t.inside}` : t.fromPin(p.name, nf(p.km, p.km < 10 ? 1 : 0), t.dirs[p.dir])}</li>
                     ))}
                   </ul>
                 ) : (
                   <p className="note">{t.noPlaces}</p>
                 )}
                 {pinLines}
-                <p className="note">{dragged?.key === boxKey ? t.pinNoteMoved : t.pinNote}</p>
+                <p className="note">{dragged?.key === boxKey ? `${t.pinNoteMoved} ${t.placesNoteMoved}` : t.pinNote}</p>
                 {f.density !== undefined && f.density !== null && (
                   <p className="note">
                     {nf(f.density)} {t.units.perKm} · {t.sources.density}

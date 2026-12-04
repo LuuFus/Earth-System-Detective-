@@ -338,7 +338,10 @@ export type Dam = { name: string; km: number; lat: number; lon: number; height: 
 /** A river: its name, how far from the area (0: it crosses it), and points of its bed in and near the area. */
 export type River = { name: string; km: number; lat: number; lon: number; points: { lat: number; lon: number }[] };
 export type Osm = {
+  /** The 12 places nearest the middle of the box (the title and the house verdict use these). */
   places: Place[];
+  /** Every named place found around the box, nearest the middle first (for ranking from a moved pin). */
+  placesAll: Place[];
   /** Nearest river or canal, within 10 km of the box. */
   river: River | null;
   /** Whether rivers, roads and power lines were read (their request can fail on its own). */
@@ -483,6 +486,7 @@ out geom(${bb(b, 0.1)}) tags qt;`;
   }
   return {
     places: places.filter((p) => p.name).slice(0, 12),
+    placesAll: places.filter((p) => p.name),
     river,
     linesKnown,
     aroundKnown: !!d1?.elements,
@@ -704,7 +708,7 @@ export async function readArea(b: Box, onPart: (part: AreaPart | 'country', valu
       if (o?.places.length) return o;
       const places = await photonPlaces(b);
       if (!places) return o;
-      return o ? { ...o, places } : { places, river: null, linesKnown: false, aroundKnown: false, dams: [], reservoirs: [], roadKm: null, powerKm: null, roadCrosses: false, powerCrosses: false, roads: [], power: [], coast: [], lakes: [], protectedAreas: [] };
+      return o ? { ...o, places, placesAll: places } : { places, placesAll: places, river: null, linesKnown: false, aroundKnown: false, dams: [], reservoirs: [], roadKm: null, powerKm: null, roadCrosses: false, powerCrosses: false, roads: [], power: [], coast: [], lakes: [], protectedAreas: [] };
     });
   const relief = reliefIn(b).catch(() => null);
   await Promise.all([

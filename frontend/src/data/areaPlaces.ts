@@ -2,7 +2,7 @@
 // which side of the pin, and how far the nearest road, power line or river is, measured to the
 // line itself and not only to the points its geometry happens to have.
 
-import type { Place } from './area';
+import type { Box, Place } from './area';
 
 export type LatLon = { lat: number; lon: number };
 export type Compass = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
@@ -49,3 +49,14 @@ export const placesFrom = (places: Place[], pin: LatLon): (Place & { km: number;
   places
     .map((pl) => ({ ...pl, km: Math.hypot(flat(pin, pl).x, flat(pin, pl).y), dir: compass(bearingDeg(pin, pl)) }))
     .sort((a, z) => a.km - z.km);
+
+/**
+ * How far from `p` the area box padded by `padDeg` degrees reaches in every direction, km: the
+ * radius within which what was fetched for that padded box is complete. Zero or less when `p` is
+ * outside it (nothing was fetched there).
+ */
+export const coveredKm = (b: Box, padDeg: number, p: LatLon): number => {
+  const kmLat = Math.min(p.lat - (b.s - padDeg), b.n + padDeg - p.lat) * KM;
+  const kmLon = Math.min(p.lon - (b.w - padDeg), b.e + padDeg - p.lon) * KM * Math.cos(rad(p.lat));
+  return Math.min(kmLat, kmLon);
+};

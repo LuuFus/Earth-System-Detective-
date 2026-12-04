@@ -43,7 +43,7 @@ function field(over: Partial<AreaFacts> = {}): AreaFacts {
     soil: chernozem,
     climate: steppe,
     water: { permanent: 0, sometimes: 0, seldom: 0, sampled: 40000 },
-    osm: { places: [{ name: 'Хорол', kind: 'town', km: 2.1, lat: 49.36, lon: 33.8, inside: false }], river: { ...river(6), points: [{ lat: 49.35, lon: 33.78 }] }, dams: [], reservoirs: [], roadKm: 0.4, powerKm: 1.2, roadCrosses: false, powerCrosses: false, roads: [], power: [], coast: [], lakes: [], protectedAreas: [], linesKnown: true, aroundKnown: true },
+    osm: { places: [{ name: 'Хорол', kind: 'town', km: 2.1, lat: 49.36, lon: 33.8, inside: false }], placesAll: [], river: { ...river(6), points: [{ lat: 49.35, lon: 33.78 }] }, dams: [], reservoirs: [], roadKm: 0.4, powerKm: 1.2, roadCrosses: false, powerCrosses: false, roads: [], power: [], coast: [], lakes: [], protectedAreas: [], linesKnown: true, aroundKnown: true },
     heights: { river: 95, bed: river(6).points, dams: [], reservoirs: [] },
     fires: { sampled: 104, fireDays: 1, detections: 1, years: 2, from: '2024-12-01', to: '2026-11-29' },
     green: { ndvi: 0.6, date: '2026-07-01' },

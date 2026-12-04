@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bearingDeg, compass, nearestOnLines, placesFrom } from './areaPlaces';
+import { bearingDeg, compass, coveredKm, nearestOnLines, placesFrom } from './areaPlaces';
 import type { Place } from './area';
 
 const place = (name: string, lat: number, lon: number): Place => ({ name, kind: 'village', km: 0, lat, lon, inside: false });
@@ -35,5 +35,16 @@ describe('placesFrom', () => {
     expect(r[0].dir).toBe('n');
     expect(r[1].dir).toBe('e');
     expect(r[0].km).toBeLessThan(r[1].km);
+  });
+});
+
+describe('coveredKm', () => {
+  const box = { s: 50, w: 30, n: 50.1, e: 30.2 };
+  it('is the distance to the edge of the padded box, and negative outside it', () => {
+    // Pin in the middle: east-west is the nearer edge, 0.1 + 0.06 deg of longitude = about 11.4 km.
+    const r = coveredKm(box, 0.06, { lat: 50.05, lon: 30.1 });
+    expect(r).toBeGreaterThan(11);
+    expect(r).toBeLessThan(12);
+    expect(coveredKm(box, 0.06, { lat: 51, lon: 30.1 })).toBeLessThan(0);
   });
 });
