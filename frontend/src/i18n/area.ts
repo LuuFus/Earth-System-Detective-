@@ -2,6 +2,7 @@
 
 import type { CropId, Level, Risk, Why } from '../data/areaVerdict';
 import type { Compass } from '../data/areaPlaces';
+import type { SeasonId } from '../data/seasons';
 import type { LandClass } from '../data/fireCause';
 import { useI18n } from './I18n';
 
@@ -407,6 +408,137 @@ const WRB_WORDS: Record<string, { uk: string; en: string; noteUk: string; noteEn
 export const wrbName = (name: string, lang: 'uk' | 'en') => WRB_WORDS[name]?.[lang] ?? name;
 const wrbNote = (name: string, lang: 'uk' | 'en') => (lang === 'uk' ? WRB_WORDS[name]?.noteUk : WRB_WORDS[name]?.noteEn) ?? '';
 
+/** Words of the four-seasons block of the climate section (components/area/Seasons.tsx). Every number arrives unformatted and may be NaN: such a part gives null and is left out. */
+type SeasonsText = {
+  names: Record<SeasonId, string>;
+  /** "Day ~14 °C, night ~5 °C"; either half alone when the other is unknown. */
+  temp: (day: number, night: number, nf: N) => string | null;
+  rain: (mm: number, days: number, nf: N) => string | null;
+  snow: (days: number, nf: N) => string | null;
+  dry: (days: number, nf: N) => string | null;
+  /** The place near big water, named by its kind when the water has no name. */
+  waterName: (kind: 'sea' | 'lake', name: string) => string;
+  /** One part of a comparison: temperature in `when`, or rain; null when it cannot be told. */
+  tempPart: (when: 'day' | 'night', diff: number, nf: N) => string | null;
+  rainPart: (percent: number, nf: N) => string | null;
+  /** The parts (already joined with commas) as one sentence. */
+  vsWater: (water: string, km: string, parts: string) => string;
+  vsCity: (city: string, parts: string) => string;
+  /** The wettest and driest month, as "Most rain in June (11 days), driest in August". */
+  extremes: (wet: { month: number; days: number; mm: number } | null, dry: { month: number } | null, nf: N) => string | null;
+  frost: (last: { month: number; day: number } | null, first: { month: number; day: number } | null, nf: N) => string | null;
+  noFrost: string;
+  /** The city to compare with when none is chosen. */
+  kyiv: string;
+  fallbackNote: string;
+  chart: string;
+  chartHint: string;
+  legend: { rain: string; days: string; day: string; night: string };
+  /** The chart's spoken description of one month. */
+  chartMonth: (name: string, rain: string, days: string, day: string, night: string) => string;
+  source: string;
+};
+
+const ukMonthsOf = ['січні', 'лютому', 'березні', 'квітні', 'травні', 'червні', 'липні', 'серпні', 'вересні', 'жовтні', 'листопаді', 'грудні'];
+const ukMonthsOn = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+const enMonthsFull = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const ukDays = (n: number) => {
+  const k = Math.round(n);
+  const last = k % 10;
+  return k % 100 >= 11 && k % 100 <= 14 ? 'днів' : last === 1 ? 'день' : last >= 2 && last <= 4 ? 'дні' : 'днів';
+};
+const enDays = (n: number) => (Math.round(n) === 1 ? 'day' : 'days');
+
+const ukSeasons: SeasonsText = {
+  names: { winter: 'Зима', spring: 'Весна', summer: 'Літо', autumn: 'Осінь' },
+  temp: (day, night, nf) => {
+    const parts = [Number.isFinite(day) ? `вдень ~${nf(day)} °C` : '', Number.isFinite(night) ? `вночі ~${nf(night)} °C` : ''].filter(Boolean);
+    return parts.length ? parts.join(', ').replace(/^./, (c) => c.toUpperCase()) : null;
+  },
+  rain: (mm, days, nf) =>
+    Number.isFinite(mm) ? `Опадів ${nf(mm)} мм${Number.isFinite(days) ? `, дощових днів ${nf(days)}` : ''}` : Number.isFinite(days) ? `Дощових днів ${nf(days)}` : null,
+  snow: (days, nf) => (Number.isFinite(days) && days >= 1 ? `Сніг іде ~${nf(days)} ${ukDays(days)}` : null),
+  dry: (days, nf) => (Number.isFinite(days) ? `Найдовше без дощу ~${nf(days)} ${ukDays(days)}` : null),
+  waterName: (kind, name) => (kind === 'sea' ? 'море' : name || 'водойма'),
+  tempPart: (when, diff, nf) => {
+    if (!Number.isFinite(diff)) return null;
+    const w = when === 'day' ? 'вдень' : 'вночі';
+    if (Math.abs(diff) < 0.5) return `${w} так само`;
+    return `${w} на ${nf(Math.round(Math.abs(diff) * 2) / 2, 1)}° ${diff > 0 ? 'тепліше' : 'холодніше'}`;
+  },
+  rainPart: (percent, nf) => {
+    if (!Number.isFinite(percent)) return null;
+    if (Math.abs(percent) < 10) return 'опадів так само';
+    return `на ${nf(Math.round(Math.abs(percent) / 5) * 5)}% ${percent > 0 ? 'більше' : 'менше'} опадів`;
+  },
+  vsWater: (water, km, parts) => `Біля води (${water}) порівняно з місцем за ${km} км від неї: ${parts}`,
+  vsCity: (city, parts) => `Порівняно з містом ${city}: ${parts}`,
+  extremes: (wet, dry, nf) => {
+    const a = wet ? `Найбільше дощів — у ${ukMonthsOf[wet.month]} (${Number.isFinite(wet.days) ? `${nf(wet.days)} ${ukDays(wet.days)}` : `${nf(wet.mm)} мм`})` : '';
+    const b = dry ? `${wet ? 'найсухіше' : 'Найсухіше'} — у ${ukMonthsOf[dry.month]}` : '';
+    return a || b ? [a, b].filter(Boolean).join(', ') : null;
+  },
+  frost: (last, first, nf) => {
+    const a = last ? `останній весняний заморозок ~${nf(last.day)} ${ukMonthsOn[last.month]}` : '';
+    const b = first ? `перший осінній ~${nf(first.day)} ${ukMonthsOn[first.month]}` : '';
+    const s = [a, b].filter(Boolean).join(', ');
+    return s || null;
+  },
+  kyiv: 'Київ',
+  noFrost: 'заморозків тут майже не буває',
+  fallbackNote: 'Немає щоденних даних — сезони пораховано з місячних середніх NASA POWER; дощових днів і сухих періодів не видно',
+  chart: 'Опади, дощові дні та температура по місяцях',
+  chartHint: 'Стовпчики — опади за місяць, число над ними — дощових днів.',
+  legend: { rain: 'опади', days: 'дощових днів', day: 'вдень', night: 'вночі' },
+  chartMonth: (name, rain, days, day, night) => `${name}: опадів ${rain} мм${days ? `, дощових днів ${days}` : ''}, вдень ${day} °C, вночі ${night} °C`,
+  source: 'ERA5 (Open-Meteo), 2021–2025',
+};
+
+const enSeasons: SeasonsText = {
+  names: { winter: 'Winter', spring: 'Spring', summer: 'Summer', autumn: 'Autumn' },
+  temp: (day, night, nf) => {
+    const parts = [Number.isFinite(day) ? `day ~${nf(day)} °C` : '', Number.isFinite(night) ? `night ~${nf(night)} °C` : ''].filter(Boolean);
+    return parts.length ? parts.join(', ').replace(/^./, (c) => c.toUpperCase()) : null;
+  },
+  rain: (mm, days, nf) =>
+    Number.isFinite(mm) ? `${nf(mm)} mm of rain${Number.isFinite(days) ? `, ${nf(days)} rainy days` : ''}` : Number.isFinite(days) ? `${nf(days)} rainy days` : null,
+  snow: (days, nf) => (Number.isFinite(days) && days >= 1 ? `Snow on ~${nf(days)} ${enDays(days)}` : null),
+  dry: (days, nf) => (Number.isFinite(days) ? `Longest spell without rain ~${nf(days)} ${enDays(days)}` : null),
+  waterName: (kind, name) => (kind === 'sea' ? 'the sea' : name || 'the reservoir'),
+  tempPart: (when, diff, nf) => {
+    if (!Number.isFinite(diff)) return null;
+    if (Math.abs(diff) < 0.5) return `about the same by ${when}`;
+    return `${nf(Math.round(Math.abs(diff) * 2) / 2, 1)}° ${diff > 0 ? 'warmer' : 'colder'} by ${when}`;
+  },
+  rainPart: (percent, nf) => {
+    if (!Number.isFinite(percent)) return null;
+    if (Math.abs(percent) < 10) return 'about the same rain';
+    return `${nf(Math.round(Math.abs(percent) / 5) * 5)}% ${percent > 0 ? 'more' : 'less'} rain`;
+  },
+  vsWater: (water, km, parts) => `Near ${water}, compared with ${km} km away from it: ${parts}`,
+  vsCity: (city, parts) => `Compared with ${city}: ${parts}`,
+  extremes: (wet, dry, nf) => {
+    const a = wet ? `Most rain in ${enMonthsFull[wet.month]} (${Number.isFinite(wet.days) ? `${nf(wet.days)} ${enDays(wet.days)}` : `${nf(wet.mm)} mm`})` : '';
+    const b = dry ? `${wet ? 'driest' : 'Driest'} in ${enMonthsFull[dry.month]}` : '';
+    return a || b ? [a, b].filter(Boolean).join(', ') : null;
+  },
+  frost: (last, first, nf) => {
+    const a = last ? `last spring frost ~${enMonthsFull[last.month]} ${nf(last.day)}` : '';
+    const b = first ? `first autumn frost ~${enMonthsFull[first.month]} ${nf(first.day)}` : '';
+    const s = [a, b].filter(Boolean).join(', ');
+    return s || null;
+  },
+  kyiv: 'Kyiv',
+  noFrost: 'it hardly ever freezes here',
+  fallbackNote: 'No daily data — the seasons are worked out from NASA POWER monthly means; rainy days and dry spells cannot be shown',
+  chart: 'Rain, rainy days and temperature by month',
+  chartHint: 'Bars show the rain of a month, the number above each is its rainy days.',
+  legend: { rain: 'rain', days: 'rainy days', day: 'day', night: 'night' },
+  chartMonth: (name, rain, days, day, night) => `${name}: ${rain} mm of rain${days ? `, ${days} rainy days` : ''}, day ${day} °C, night ${night} °C`,
+  source: 'ERA5 (Open-Meteo), 2021–2025',
+};
+
 const uk = {
   select: {
     button: 'Виділити ділянку (S)',
@@ -502,7 +634,7 @@ const uk = {
   climateTitle: 'Клімат',
   climateText: (rain: string, temp: string, months: number, frost: string, hot: string, cold: string, recHot: string, recCold: string) =>
     `За рік випадає ${rain} мм опадів. Середня температура ${temp} °C; ${months} міс. на рік середня температура 5 °C і вище — тоді ростуть рослини. Морозних днів — ${frost} на рік. Звичайного року найспекотніший день сягає ${hot} °C, а найхолодніша ніч — ${cold} °C (рекорди 2001–2025: ${recHot} і ${recCold} °C).`,
-  rainChart: 'Опади й температура по місяцях',
+  seasons: ukSeasons,
   months: ['Січ', 'Лют', 'Бер', 'Кві', 'Тра', 'Чер', 'Лип', 'Сер', 'Вер', 'Жов', 'Лис', 'Гру'],
   fireTitle: 'Пожежі',
   fire: { high: 'Пожежі часті', medium: 'Пожежі бувають', low: 'Пожежі рідкісні', none: 'Пожеж не було', unknown: 'Невідомо' } as Record<Risk, string>,
@@ -695,7 +827,7 @@ const enWords: Words = {
   climateTitle: 'Climate',
   climateText: (rain, temp, months, frost, hot, cold, recHot, recCold) =>
     `${rain} mm of rain and snow a year. A mean temperature of ${temp} °C; for ${months} months a year the mean is 5 °C or more — when plants grow. ${frost} frosty days a year. In a usual year the hottest day reaches ${hot} °C and the coldest night ${cold} °C (records of 2001–2025: ${recHot} and ${recCold} °C).`,
-  rainChart: 'Rain and temperature by month',
+  seasons: enSeasons,
   months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
   fireTitle: 'Fires',
   fire: { high: 'Fires are frequent', medium: 'Fires happen', low: 'Fires are rare', none: 'No fires seen', unknown: 'Unknown' },

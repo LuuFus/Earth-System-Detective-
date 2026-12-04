@@ -7,12 +7,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AreaMap } from '../components/AreaMap';
 import { FireList } from '../components/area/FireList';
+import { Seasons } from '../components/area/Seasons';
 import { TopBar } from '../components/TopBar';
-import { boxSize, boxText, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFacts, type AreaPart, type Box, type Place } from '../data/area';
+import { boxSize, boxText, centre, MAX_SIDE_KM, parseBox, readArea, type AreaFacts, type AreaPart, type Box, type Osm, type Place } from '../data/area';
 import { firmsEvents, mergeFires } from '../data/areaFires';
 import { coveredKm, nearestOnLines, placesFrom, routeTo, settlementOutline, type LatLon, type Route } from '../data/areaPlaces';
 import { cropsFor, farmVerdict, fertility, fireRisk, floodRisk, houseVerdict, solarVerdict, terrain, type Level, type Risk, type Why } from '../data/areaVerdict';
 import { askGemini, GeminiError, getGeminiKey, setGeminiKey } from '../data/gemini';
+import { useMyCity, type City } from '../data/city';
+import { distanceKm } from '../data/nearby';
+import { bigWaterNear, climateCached, climateYear, dailyAt, farPoint, fromPower, KYIV_CLIMATE, type ClimateYear } from '../data/seasons';
 import { soilType } from '../data/soil';
 import { wrbName, useAreaText } from '../i18n/area';
 import { useI18n } from '../i18n/I18n';
@@ -39,6 +43,83 @@ function useArea(box: Box | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return { facts, wrb };
+}
+
+/** Kyiv's place, for the city comparison when no city is chosen (its seasons are kept in KYIV_CLIMATE). */
+const KYIV = { lat: 50.45, lon: 30.52 };
+/** A city this close to the area's middle is the area itself: comparing a place with itself says nothing. */
+const SAME_PLACE_KM = 15;
+
+/**
+ * The seasons of the area and what to compare them with, read from the daily weather after the page
+ * has shown its first screen. Every answer is kept with the area (and city) it was found for, so an
+ * old one is never shown after the area changes. `mine` is undefined while it loads and null when
+ * the daily data could not be read; `far` and `city` are undefined until they are known, null when
+ * there is nothing to compare with.
+ */
+function useSeasons(box: Box | null, osm: Osm | null | undefined, myCity: City | null) {
+  const key = box ? boxText(box) : '';
+  const hasOsm = !!osm;
+  const cityKey = `${key}|${myCity?.lat}|${myCity?.lon}`;
+  const [mine, setMine] = useState<{ key: string; v: ClimateYear | null } | null>(null);
+  const [far, setFar] = useState<{ key: string; v: { climate: ClimateYear; kind: 'sea' | 'lake'; name: string; km: number } | null } | null>(null);
+  const [city, setCity] = useState<{ key: string; v: { name: string | null; at: LatLon; climate: ClimateYear } | null } | null>(null);
+  useEffect(() => {
+    if (!box) return;
+    let live = true;
+    const c = centre(box);
+    dailyAt(c)
+      .then((d) => (d ? climateYear(d, c.lat < 0) : null))
+      .catch(() => null)
+      .then((v) => live && setMine({ key, v }));
+    return () => {
+      live = false;
+    };
+    // One read per area.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => {
+    if (!box || !osm) return;
+    const c = centre(box);
+    const water = bigWaterNear(osm, c);
+    let live = true;
+    const done = (v: NonNullable<typeof far>['v']) => live && setFar({ key, v });
+    if (!water) done(null);
+    else
+      farPoint(c, water.at)
+        .then(async (p) => {
+          const d = p ? await dailyAt(p) : null;
+          return p && d ? { climate: climateYear(d, p.lat < 0), kind: water.kind, name: water.name, km: distanceKm(c.lat, c.lon, p.lat, p.lon) } : null;
+        })
+        .catch(() => null)
+        .then(done);
+    return () => {
+      live = false;
+    };
+    // Looked up once the area's water is known, once per area.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, hasOsm]);
+  useEffect(() => {
+    if (!box) return;
+    let live = true;
+    const kyiv = { name: null, at: KYIV, climate: KYIV_CLIMATE };
+    (myCity ? climateCached(myCity).catch(() => null) : Promise.resolve(null))
+      .then((c) => (myCity && c ? { name: myCity.name, at: { lat: myCity.lat, lon: myCity.lon }, climate: c } : kyiv))
+      .then((v) => live && setCity({ key: cityKey, v }));
+    return () => {
+      live = false;
+    };
+    // One read per area and chosen city.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cityKey]);
+  const here = box ? centre(box) : null;
+  const cityNow = city?.key === cityKey ? city.v : undefined;
+  return {
+    mine: mine?.key === key ? mine.v : undefined,
+    far: far?.key === key ? far.v : undefined,
+    // The city is skipped when it is the area itself.
+    city: cityNow && here && distanceKm(here.lat, here.lon, cityNow.at.lat, cityNow.at.lon) >= SAME_PLACE_KM ? cityNow : null,
+  };
 }
 
 const LEVEL_CLASS: Record<Level, string> = { good: 'good', fair: 'fair', poor: 'poor', unknown: 'unknown' };
@@ -89,6 +170,8 @@ export default function Area() {
   const size = box ? boxSize(box) : null;
   const tooBig = size ? Math.max(size.width, size.height) > MAX_SIDE_KM : false;
   const { facts, wrb } = useArea(box && !tooBig ? box : null);
+  const [myCity] = useMyCity();
+  const seasons = useSeasons(box && !tooBig ? box : null, facts.osm, myCity);
   const place = facts.osm?.places[0] ?? null;
   const country = facts.country ? facts.country[lang] : null;
   // The nearest settlement in OpenStreetMap, or else the nearest town of the site's own list.
@@ -405,8 +488,17 @@ export default function Area() {
             (f.climate && (
               <>
                 <p className="city__lead">{t.climateText(nf(f.climate.rain), nf(f.climate.temp, 1), f.climate.growingMonths, nf(f.climate.frostDays), nf(f.climate.hottest), nf(f.climate.coldest), nf(f.climate.recordHot), nf(f.climate.recordCold))}</p>
-                <ClimateChart rain={f.climate.rainMonths} temp={f.climate.tempMonths} months={t.months} label={t.rainChart} nf={nf} />
-                <p className="note">{t.sources.climate}</p>
+                {seasons.mine === undefined ? (
+                  <p className="note area-wait">{t.loading}</p>
+                ) : (
+                  <Seasons
+                    mine={seasons.mine ?? fromPower(f.climate, centre(box).lat < 0)}
+                    source={seasons.mine ? 'era5' : 'power'}
+                    far={seasons.mine && seasons.far ? { climate: seasons.far.climate, water: t.seasons.waterName(seasons.far.kind, seasons.far.name), km: Math.round(seasons.far.km) } : null}
+                    city={seasons.mine && seasons.city ? { name: seasons.city.name ?? t.seasons.kyiv, climate: seasons.city.climate } : null}
+                    nf={nf}
+                  />
+                )}
               </>
             ))}
         </section>
@@ -485,40 +577,6 @@ export default function Area() {
         </footer>
       </div>
     </main>
-  );
-}
-
-/** Rain as bars and temperature as a line, month by month. */
-function ClimateChart({ rain, temp, months, label, nf }: { rain: number[]; temp: number[]; months: string[]; label: string; nf: (n: number, d?: number) => string }) {
-  const w = 600;
-  const h = 180;
-  const maxRain = Math.max(10, ...rain.filter(Number.isFinite));
-  const tMin = Math.min(0, ...temp.filter(Number.isFinite));
-  const tMax = Math.max(20, ...temp.filter(Number.isFinite));
-  const x = (i: number) => 30 + (i + 0.5) * ((w - 40) / 12);
-  const yT = (v: number) => 20 + (1 - (v - tMin) / (tMax - tMin)) * (h - 50);
-  return (
-    <figure className="area-chart">
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${label}: ${months.map((m, i) => `${m} ${nf(rain[i])} mm, ${nf(temp[i], 1)} °C`).join('; ')}`}>
-        {rain.map((r, i) => {
-          const bh = (r / maxRain) * (h - 50);
-          return <rect key={i} x={x(i) - 14} y={h - 30 - bh} width={28} height={bh} rx={3} className="area-chart__rain" />;
-        })}
-        {tMin < 0 && <line x1={20} x2={w - 10} y1={yT(0)} y2={yT(0)} className="area-chart__zero" />}
-        <polyline points={temp.map((v, i) => `${x(i)},${yT(v)}`).join(' ')} className="area-chart__temp" />
-        {temp.map((v, i) => (
-          <text key={i} x={x(i)} y={yT(v) - 8} className="area-chart__t">
-            {nf(v)}°
-          </text>
-        ))}
-        {months.map((m, i) => (
-          <text key={m} x={x(i)} y={h - 10} className="area-chart__m">
-            {m}
-          </text>
-        ))}
-      </svg>
-      <figcaption className="note">{label}</figcaption>
-    </figure>
   );
 }
 
