@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byYear, causeFromLand, firmsEvents, isSmall, mergeFires, parseEffis, spanFromHits, type AreaFire, type FireDay } from './areaFires';
+import { byYear, causeFromLand, dedupeEffis, effisResult, firmsEvents, isSmall, mergeFires, parseEffis, spanFromHits, type AreaFire, type FireDay } from './areaFires';
 
 const box = { s: 51.2, w: 29.5, n: 51.5, e: 30.3 };
 
@@ -51,7 +51,7 @@ const fire = (over: Partial<AreaFire>): AreaFire => ({
 describe('parseEffis', () => {
   it('reads dates, area, land cover and outline of a burnt area', () => {
     const [f] = parseEffis(chornobyl, box);
-    expect(f.id).toBe('effis-24806');
+    expect(f.id).toBe('effis-archive-24806');
     expect(f.source).toBe('effis');
     expect(f.start).toBe('2020-04-08');
     expect(f.end).toBe('2020-04-30');
@@ -177,5 +177,57 @@ describe('spanFromHits', () => {
 
   it('is null when no day had fire', () => {
     expect(spanFromHits(dates, [false, false, false, false, false])).toBeNull();
+  });
+});
+
+describe('spanFromHits with days not read', () => {
+  const dates = ['2020-04-06', '2020-04-07', '2020-04-08', '2020-04-09'];
+
+  it('leaves a day that could not be read out of the span', () => {
+    expect(spanFromHits(dates, [null, true, null, true])).toEqual({ first: '2020-04-07', last: '2020-04-09', length: 3 });
+  });
+
+  it('is null when nothing was seen, read or not', () => {
+    expect(spanFromHits(dates, [null, false, null, false])).toBeNull();
+  });
+});
+
+describe('dedupeEffis', () => {
+  const burn = (id: string, start: string, lat: number): AreaFire => fire({ id, source: 'effis', start, end: start, lat, lon: 30 });
+
+  it('drops an NRT burn a day apart and 1 km away, keeps others and their ids', () => {
+    const archive = [burn('effis-archive-1', '2024-04-10', 50)];
+    const nrt = [burn('effis-nrt-9', '2024-04-11', 50.005), burn('effis-nrt-1', '2024-04-10', 50.05), burn('effis-nrt-2', '2024-04-20', 50)];
+    expect(dedupeEffis(archive, nrt).map((f) => f.id)).toEqual(['effis-archive-1', 'effis-nrt-1', 'effis-nrt-2']);
+  });
+});
+
+describe('effisResult', () => {
+  const answer = (id: string, n = 1) => ({
+    features: Array.from({ length: n }, (_, i) => ({
+      geometry: { type: 'Polygon', coordinates: [[[29.8, 51.3], [30, 51.3], [30, 51.4], [29.8, 51.3]]] },
+      properties: { id: `${id}${i}`, FIREDATE: `2020-0${i + 1}-08 00:00:00`, FINALDATE: `2020-0${i + 1}-09`, AREA_HA: '10' },
+    })),
+  });
+
+  it('is null when both layers failed', () => {
+    expect(effisResult(null, null, box, 500)).toBeNull();
+  });
+
+  it('names the layer that failed and keeps what the other gave', () => {
+    const r = effisResult(answer('a'), null, box, 500)!;
+    expect(r.missing).toEqual(['nrt']);
+    expect(r.truncated).toBe(false);
+    expect(r.fires.map((f) => f.id)).toEqual(['effis-archive-a0']);
+    expect(effisResult(null, answer('n'), box, 500)!.missing).toEqual(['archive']);
+  });
+
+  it('is an empty list, not null, when EFFIS answered with no fires', () => {
+    expect(effisResult({ features: [] }, { features: [] }, box, 500)).toEqual({ fires: [], missing: [], truncated: false });
+  });
+
+  it('flags a layer that returned as many features as asked for', () => {
+    expect(effisResult(answer('a', 3), answer('n', 1), box, 3)!.truncated).toBe(true);
+    expect(effisResult(answer('a', 2), answer('n', 1), box, 3)!.truncated).toBe(false);
   });
 });

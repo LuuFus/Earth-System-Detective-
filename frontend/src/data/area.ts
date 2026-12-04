@@ -19,7 +19,7 @@ import { loadOccHistory } from './frontHistory';
 import { countryAt, loadCountries } from './geo';
 import { loadColorMap, lookup } from './colormaps';
 import { distanceKm } from './nearby';
-import { effisFires, type AreaFire, type FireDay } from './areaFires';
+import { effisFires, type EffisResult, type FireDay } from './areaFires';
 import { nearestOnLines, type LatLon } from './areaPlaces';
 import { lastJuly, overpass, sampleLayer } from './placeStats';
 import { soilIn, type Soil } from './soil';
@@ -692,8 +692,8 @@ export type AreaFacts = {
   osm?: Osm | null;
   heights?: WaterHeights | null;
   fires?: FireHistory | null;
-  /** Burnt areas of the box from EFFIS, with their dates (null: EFFIS did not answer). */
-  effis?: AreaFire[] | null;
+  /** Burnt areas of the box from EFFIS, with their dates (null: EFFIS did not answer at all). */
+  effis?: EffisResult | null;
   green?: { ndvi: number; date: string } | null;
   density?: number | null;
   war?: WarFacts | null;

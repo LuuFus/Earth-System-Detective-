@@ -18,6 +18,9 @@ export type FireLand = { forest: number; grass: number; crop: number; other: num
 
 export type FireSpan = { first: string; last: string; length: number };
 
+/** A span with what it leaves out: the window was cut at 40 days (`capped`) and some days could not be read (`unread`). */
+export type BurnSpan = FireSpan & { capped: boolean; unread: number };
+
 export type AreaFire = {
   id: string;
   source: 'effis' | 'firms';
@@ -34,7 +37,7 @@ export type AreaFire = {
   firmsDays: string[];
   detections: number;
   /** How long it burnt by daily FIRMS (set once `burnSpan` has been asked). */
-  span?: FireSpan | null;
+  span?: BurnSpan | null;
 };
 
 const DAY = 86_400_000;
@@ -119,16 +122,16 @@ function landOf(props: Record<string, unknown>): FireLand | null {
 }
 
 /** The burnt areas of an EFFIS GeoJSON answer that touch the box; each id once. */
-export function parseEffis(json: unknown, box: Box): AreaFire[] {
+export function parseEffis(json: unknown, box: Box, layer: 'archive' | 'nrt' = 'archive'): AreaFire[] {
   const features = (json as { features?: unknown } | null)?.features;
   if (!Array.isArray(features)) return [];
   const out = new Map<string, AreaFire>();
   for (const f of features as { geometry?: unknown; properties?: Record<string, unknown> }[]) {
     const props = f?.properties;
     if (!props) continue;
-    const id = `effis-${String(props.id ?? '')}`;
+    const id = `effis-${layer}-${String(props.id ?? '')}`;
     const start = String(props.FIREDATE ?? '').slice(0, 10);
-    if (id === 'effis-' || !/^\d{4}-\d{2}-\d{2}$/.test(start) || out.has(id)) continue;
+    if (props.id == null || String(props.id) === '' || !/^\d{4}-\d{2}-\d{2}$/.test(start) || out.has(id)) continue;
     const rings = outerRings(f.geometry);
     if (!rings.length) continue;
     const lats = rings.flat().map((p) => p.lat);
@@ -152,30 +155,49 @@ export function parseEffis(json: unknown, box: Box): AreaFire[] {
   return [...out.values()];
 }
 
+/** What EFFIS gave: the fires, the layers that did not answer and whether a layer hit the request's limit. */
+export type EffisResult = { fires: AreaFire[]; missing: ('archive' | 'nrt')[]; truncated: boolean };
+
+const MAX_FEATURES = 500;
+
+/** The near-real-time layer repeats burns of the archive under other ids: same start (a day apart at most) and centre (1 km). */
+export function dedupeEffis(archive: AreaFire[], nrt: AreaFire[]): AreaFire[] {
+  const fresh = nrt.filter((n) => !archive.some((a) => Math.abs(time(a.start) - time(n.start)) <= DAY && distanceKm(a.lat, a.lon, n.lat, n.lon) <= 1));
+  return [...archive, ...fresh];
+}
+
+/** The two layers' answers (null: failed) put together; null only when both failed. */
+export function effisResult(archive: unknown | null, nrt: unknown | null, box: Box, max = MAX_FEATURES): EffisResult | null {
+  if (archive === null && nrt === null) return null;
+  const count = (json: unknown) => {
+    const f = (json as { features?: unknown } | null)?.features;
+    return Array.isArray(f) ? f.length : 0;
+  };
+  return {
+    fires: dedupeEffis(archive === null ? [] : parseEffis(archive, box, 'archive'), nrt === null ? [] : parseEffis(nrt, box, 'nrt')),
+    missing: [...(archive === null ? ['archive' as const] : []), ...(nrt === null ? ['nrt' as const] : [])],
+    truncated: [archive, nrt].some((j) => j !== null && count(j) >= max),
+  };
+}
+
 /** Burnt areas in a box from both EFFIS layers; null when neither answered. */
-export async function effisFires(box: Box): Promise<AreaFire[] | null> {
+export async function effisFires(box: Box): Promise<EffisResult | null> {
   const bbox = `${box.s},${box.w},${box.n},${box.e},EPSG:4326`;
-  const read = async (typename: string): Promise<AreaFire[] | null> => {
+  const read = async (typename: string): Promise<unknown | null> => {
+    // A server that hangs is a failed layer, not a part that loads for ever.
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 30_000);
     try {
-      const r = await fetch(`${EFFIS}?service=WFS&version=1.1.0&request=GetFeature&typename=${typename}&bbox=${bbox}&outputformat=geojson&maxfeatures=500`);
-      if (!r.ok) return null;
-      return parseEffis(await r.json(), box);
+      const r = await fetch(`${EFFIS}?service=WFS&version=1.1.0&request=GetFeature&typename=${typename}&bbox=${bbox}&outputformat=geojson&maxfeatures=${MAX_FEATURES}`, { signal: ctl.signal });
+      return r.ok ? await r.json() : null;
     } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   };
-  const lists = await Promise.all(EFFIS_LAYERS.map(read));
-  if (lists.every((l) => l === null)) return null;
-  // The two layers can hold the same burn (the near-real-time one is later replaced by the archive).
-  const seen = new Set<string>();
-  const out: AreaFire[] = [];
-  for (const f of lists.flatMap((l) => l ?? [])) {
-    const key = `${f.id}|${f.start}|${f.ha}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(f);
-  }
-  return out;
+  const [archive, nrt] = await Promise.all(EFFIS_LAYERS.map(read));
+  return effisResult(archive, nrt, box);
 }
 
 // ---------- FIRMS events ----------
@@ -257,8 +279,8 @@ export function byYear(fires: AreaFire[]): { year: number; big: AreaFire[]; smal
 
 // ---------- how long a fire burnt ----------
 
-/** From the first day with fire to the last, over the days asked (hits tell which saw fire). */
-export function spanFromHits(dates: string[], hits: boolean[]): FireSpan | null {
+/** From the first day with fire to the last, over the days asked (hits tell which saw fire; null: not read, left out). */
+export function spanFromHits(dates: string[], hits: (boolean | null)[]): FireSpan | null {
   const seen = dates.filter((_, i) => hits[i]).sort();
   if (!seen.length) return null;
   const first = seen[0];
@@ -273,28 +295,27 @@ const MAX_SPAN_DAYS = 40;
 
 /**
  * How long a fire burnt, by daily FIRMS (all VIIRS satellites): EFFIS burns from 2 days before their
- * start to 5 after their end, FIRMS events 6 days either side of their sample days, at most 40 days.
- * A day counts when a detection lies inside the outline (or within 1 km of a FIRMS event's place).
- * Null when no day saw fire or none could be read.
+ * start to 5 after their end, FIRMS events 6 days either side of their sample days, at most 40 days
+ * (`capped` when the window was longer: its end is then not looked at). A day counts when a detection
+ * lies inside the outline (or within 1 km of a FIRMS event's place); days that could not be read are
+ * left out and counted in `unread`. Null when no day saw fire or none could be read.
  */
-export async function burnSpan(f: AreaFire): Promise<FireSpan | null> {
+export async function burnSpan(f: AreaFire): Promise<BurnSpan | null> {
   const from = addDays(f.start, f.source === 'effis' ? -2 : -6);
   const to = addDays(f.end, f.source === 'effis' ? 5 : 6);
-  const dates: string[] = [];
-  for (let d = from; d <= to && dates.length < MAX_SPAN_DAYS; d = addDays(d, 1)) if (d >= VIIRS_FROM) dates.push(d);
+  const all: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) if (d >= VIIRS_FROM) all.push(d);
+  const dates = all.slice(0, MAX_SPAN_DAYS);
   if (!dates.length) return null;
   const radius = f.outline ? Math.max(...f.outline.flat().map((p) => distanceKm(f.lat, f.lon, p.lat, p.lon))) + 1 : 2;
-  const hits: boolean[] = [];
-  let read = 0;
+  const hits: (boolean | null)[] = [];
   // A few days at a time: the archive's tiles come from three servers.
   for (let i = 0; i < dates.length; i += 8) {
     const part = await Promise.all(dates.slice(i, i + 8).map((d) => detectionsNear(VIIRS, d, f.lat, f.lon, radius)));
-    for (const list of part) {
-      if (list) read++;
-      hits.push(!!list?.some((x) => !x.low && (f.outline ? inRings(f.outline, x) : distanceKm(f.lat, f.lon, x.lat, x.lon) <= 1)));
-    }
+    for (const list of part) hits.push(list ? list.some((x) => !x.low && (f.outline ? inRings(f.outline, x) : distanceKm(f.lat, f.lon, x.lat, x.lon) <= 1)) : null);
   }
-  return read ? spanFromHits(dates, hits) : null;
+  const span = spanFromHits(dates, hits);
+  return span && { ...span, capped: all.length > dates.length, unread: hits.filter((h) => h === null).length };
 }
 
 // ---------- the cause ----------
