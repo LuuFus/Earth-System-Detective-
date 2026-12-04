@@ -6,7 +6,8 @@
 // - the climate: NASA POWER climatology 2001-2025 (rain, temperature, frost, sun, wind);
 // - water: where water was seen from 1984 to 2021 (JRC Global Surface Water, 30 m), rivers, dams and
 //   reservoirs (OpenStreetMap) and how high the area is above them;
-// - fires: how often VIIRS saw fire in the area, one day a week over two years (NASA FIRMS archive);
+// - fires: how often VIIRS saw fire in the area, one day a week over two years (NASA FIRMS archive),
+//   and the burnt areas of the Copernicus EFFIS service;
 // - people: villages and towns, roads and power lines nearby (OpenStreetMap), population density
 //   (NASA SEDAC), protected areas (OpenStreetMap);
 // - vegetation: July greenness (NDVI, NASA MODIS);
@@ -18,6 +19,7 @@ import { loadOccHistory } from './frontHistory';
 import { countryAt, loadCountries } from './geo';
 import { loadColorMap, lookup } from './colormaps';
 import { distanceKm } from './nearby';
+import { effisFires, type AreaFire, type FireDay } from './areaFires';
 import { nearestOnLines, type LatLon } from './areaPlaces';
 import { lastJuly, overpass, sampleLayer } from './placeStats';
 import { soilIn, type Soil } from './soil';
@@ -585,7 +587,7 @@ export function lowOverRiver(relief: Relief, bed: WaterHeights['bed']): { low: n
 
 // ---------- fires ----------
 
-export type FireHistory = { /** Days sampled (one a week) and on how many VIIRS saw fire in the box. */ sampled: number; fireDays: number; detections: number; years: number; from: string; to: string };
+export type FireHistory = { /** Days sampled (one a week) and on how many VIIRS saw fire in the box. */ sampled: number; fireDays: number; detections: number; years: number; from: string; to: string; /** The sampled days with fire in the box, with their points. */ days: FireDay[] };
 
 /** VIIRS (NOAA-20) detections in the box one day a week over the last two years. */
 export async function firesIn(b: Box, now = Date.now()): Promise<FireHistory | null> {
@@ -598,19 +600,23 @@ export async function firesIn(b: Box, now = Date.now()): Promise<FireHistory | n
   let sampled = 0;
   let fireDays = 0;
   let detections = 0;
+  const fireDaysList: FireDay[] = [];
   // A few days at a time: the archive's tiles come from three servers.
   for (let i = 0; i < days.length; i += 8) {
     const part = await Promise.all(days.slice(i, i + 8).map((d) => detectionsNear(layers, d, c.lat, c.lon, radius)));
-    for (const list of part) {
+    for (const [k, list] of part.entries()) {
       if (!list) continue;
       sampled++;
       const inside = list.filter((x) => !x.low && x.lat >= b.s && x.lat <= b.n && x.lon >= b.w && x.lon <= b.e);
-      if (inside.length) fireDays++;
+      if (inside.length) {
+        fireDays++;
+        fireDaysList.push({ date: days[i + k], pts: inside.map((x) => ({ lat: x.lat, lon: x.lon, frp: x.frp, night: x.night })) });
+      }
       detections += inside.length;
     }
   }
   if (sampled < 20) return null;
-  return { sampled, fireDays, detections, years: 2, from: days[days.length - 1], to: days[0] };
+  return { sampled, fireDays, detections, years: 2, from: days[days.length - 1], to: days[0], days: fireDaysList.sort((a, z) => a.date.localeCompare(z.date)) };
 }
 
 // ---------- vegetation and people ----------
@@ -686,6 +692,8 @@ export type AreaFacts = {
   osm?: Osm | null;
   heights?: WaterHeights | null;
   fires?: FireHistory | null;
+  /** Burnt areas of the box from EFFIS, with their dates (null: EFFIS did not answer). */
+  effis?: AreaFire[] | null;
   green?: { ndvi: number; date: string } | null;
   density?: number | null;
   war?: WarFacts | null;
@@ -723,6 +731,7 @@ export async function readArea(b: Box, onPart: (part: AreaPart | 'country', valu
     run('osm', osm),
     run('heights', osm.then((o) => (o ? waterHeights(o) : null))),
     run('fires', firesIn(b)),
+    run('effis', effisFires(b)),
     run('green', greenIn(b)),
     run('density', densityIn(b)),
     run('war', warAt(b, country?.code ?? null)),
