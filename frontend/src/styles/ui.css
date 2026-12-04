@@ -8888,6 +8888,10 @@ a.chip-btn {
 .area-height-pic__rise {
   stroke: var(--orange);
 }
+.area-height-pic__land {
+  fill: var(--green);
+  opacity: 0.3;
+}
 .area-height-pic__ground {
   fill: var(--green);
   opacity: 0.85;

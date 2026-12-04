@@ -532,7 +532,7 @@ export default function Area() {
           </h2>
           {badge(RISK_CLASS[flood.risk], t.flood[flood.risk])}
           {reasons(flood.why)}
-          {f.relief && <HeightPicture min={f.relief.min} max={f.relief.max} river={f.heights?.river ?? null} />}
+          {f.relief && <HeightPicture min={f.relief.min} max={f.relief.max} river={f.heights?.river ?? null} riverPending={f.heights === undefined} />}
           {(!loaded('water') || !loaded('osm') || !loaded('heights')) && <p className="note area-wait">{t.loading}</p>}
           <p className="note">{t.waterMapNote}</p>
         </section>
