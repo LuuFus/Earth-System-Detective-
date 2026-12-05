@@ -56,6 +56,12 @@ export const boxText = (b: Box) => [b.s, b.w, b.n, b.e].map((x) => x.toFixed(4))
 /** The largest side an area may have (km): beyond it the numbers would average whole regions. */
 export const MAX_SIDE_KM = 150;
 
+/** A frame being dragged: its width and height in km, and whether a side is over the limit. */
+export function liveSize(b: Box): { width: number; height: number; over: boolean } {
+  const { width, height } = boxSize(b);
+  return { width, height, over: Math.max(width, height) > MAX_SIDE_KM };
+}
+
 // ---------- the land ----------
 
 export type LandShares = { shares: [LandClass, number][]; water: number };

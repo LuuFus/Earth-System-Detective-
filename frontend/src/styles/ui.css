@@ -8772,6 +8772,38 @@ a.chip-btn {
   box-shadow: 0 0 0 1px rgb(3 6 15 / 0.6);
   pointer-events: none;
 }
+.globe__frame--over {
+  border-color: #ff5a4f;
+  background: rgb(255 90 79 / 0.14);
+}
+/* The frame's size while it is dragged: under the bottom-left corner, above it near the screen's bottom. */
+.globe__frame-size {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -2px;
+  width: max-content;
+  max-width: min(360px, 80vw);
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgb(3 6 15 / 0.82);
+  color: #ffd23f;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+.globe__frame-size:empty {
+  display: none;
+}
+.globe__frame--low .globe__frame-size {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.globe__frame--over .globe__frame-size {
+  color: #fff;
+  background: rgb(176 30 24 / 0.92);
+}
 .area-select {
   position: fixed;
   top: 128px;

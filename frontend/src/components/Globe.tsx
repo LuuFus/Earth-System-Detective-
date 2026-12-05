@@ -198,6 +198,8 @@ type Props = {
   firePick?: boolean;
   /** An area framed on the globe (null: the frame was cancelled or missed the Earth). */
   onSelect?: (box: GlobeBox | null) => void;
+  /** Words for the frame while it is dragged: its size, and whether it is over the limit (null: off the Earth). */
+  describeFrame?: (box: GlobeBox | null) => { text: string; over: boolean };
   /** The chosen area, drawn as a frame on the globe. */
   area?: GlobeBox | null;
   /** Second vector layer: the front line (DeepState). */
@@ -472,6 +474,7 @@ type Callbacks = {
   onFire: (fire: GlobeFire, x: number, y: number) => void;
   onFireHover: (on: boolean) => void;
   onSelect: (box: GlobeBox | null) => void;
+  describeFrame: (box: GlobeBox | null) => { text: string; over: boolean } | null;
   onHover: (point: GlobePoint | null) => void;
   onPick: (point: GlobePoint) => void;
   onView: (view: GlobeView) => void;
@@ -1178,10 +1181,33 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
   const frame = document.createElement('div');
   frame.className = 'globe__frame';
   frame.hidden = true;
+  // The frame's size while it is dragged, under its bottom-left corner (above it near the bottom edge).
+  const frameSize = document.createElement('span');
+  frameSize.className = 'globe__frame-size';
+  frameSize.setAttribute('role', 'status');
+  frame.appendChild(frameSize);
   host.appendChild(frame);
+  let sizeFrame = 0;
+  let sizeRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  const showSize = () => {
+    sizeFrame = 0;
+    if (!sizeRect || !selecting) return;
+    const { x0, y0, x1, y1 } = sizeRect;
+    const words = cb.describeFrame(boxUnder(x0, y0, x1, y1));
+    frameSize.hidden = !words;
+    frame.classList.toggle('globe__frame--over', !!words?.over);
+    if (!words) return;
+    frameSize.textContent = words.text;
+    frame.classList.toggle('globe__frame--low', canvas.getBoundingClientRect().height - y1 < 40);
+  };
   const endSelect = () => {
     selecting = false;
     frameFrom = null;
+    sizeRect = null;
+    if (sizeFrame) cancelAnimationFrame(sizeFrame);
+    sizeFrame = 0;
+    frameSize.textContent = '';
+    frame.classList.remove('globe__frame--over', 'globe__frame--low');
     frame.hidden = true;
     controls.enabled = !flight;
     host.classList.remove('globe--selecting');
@@ -1233,6 +1259,9 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     Object.assign(frame.style, { left: `${Math.min(x, frameFrom.x)}px`, top: `${Math.min(y, frameFrom.y)}px`, width: `${Math.abs(x - frameFrom.x)}px`, height: `${Math.abs(y - frameFrom.y)}px` });
+    // Measured once a frame at most: boxUnder casts a grid of rays.
+    sizeRect = { x0: Math.min(x, frameFrom.x), y0: Math.min(y, frameFrom.y), x1: Math.max(x, frameFrom.x), y1: Math.max(y, frameFrom.y) };
+    if (!sizeFrame && Math.abs(x - frameFrom.x) >= 6 && Math.abs(y - frameFrom.y) >= 6) sizeFrame = requestAnimationFrame(showSize);
     e.stopImmediatePropagation();
   };
   const onSelectUp = (e: PointerEvent) => {
@@ -2276,6 +2305,7 @@ export function Globe(props: Props) {
         onFire: (f, x, y) => latest.current.onFire?.(f, x, y),
         onFireHover: (on) => latest.current.onFireHover?.(on),
         onSelect: (b) => latest.current.onSelect?.(b),
+        describeFrame: (b) => latest.current.describeFrame?.(b) ?? null,
         onFailure: (reason) => setFailed(reason),
       },
     );

@@ -43,7 +43,7 @@ import { CursorInfo } from '../components/studio/CursorInfo';
 import { Icon } from '../components/studio/Icon';
 import { FireCard, type FireInfo } from '../components/studio/FireCard';
 import type { FireWhere } from '../data/fireFacts';
-import { boxSize, boxText, MAX_SIDE_KM } from '../data/area';
+import { boxSize, boxText, liveSize, MAX_SIDE_KM } from '../data/area';
 import { useAreaText } from '../i18n/area';
 import { OccupationPlayer } from '../components/studio/OccupationPlayer';
 import { loadOccHistory, OccPainter, type OccHistory } from '../data/frontHistory';
@@ -421,6 +421,17 @@ export default function Explore() {
     setSelecting(false);
     if (box) setArea(box);
   }, []);
+  // The frame's size while it is dragged; red with advice once a side is over the limit.
+  const describeFrame = useCallback(
+    (box: GlobeBox | null) => {
+      if (!box) return { text: areaText.select.liveNone, over: false };
+      const { width, height, over } = liveSize(box);
+      const nf = (n: number) => new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: n < 10 ? 1 : 0 }).format(n);
+      const size = `${nf(width)} × ${nf(height)}`;
+      return { text: over ? areaText.select.liveOver(size, MAX_SIDE_KM) : areaText.select.live(size), over };
+    },
+    [areaText, lang],
+  );
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -1177,6 +1188,7 @@ export default function Explore() {
         onFireHover={onFireHover}
         firePick={!state.analysisOpen && !selecting}
         onSelect={onSelect}
+        describeFrame={describeFrame}
         area={area}
         onHover={onHover}
         onPick={onPick}
