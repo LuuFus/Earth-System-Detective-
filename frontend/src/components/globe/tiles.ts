@@ -12,11 +12,16 @@
 import * as THREE from 'three';
 
 import { tileSpan, TILE, type Box, type TileSource } from './sources';
+import { createWants } from './tileWants';
 
 export { daysSource, gapFilledSource, nativeSource, stackSource, tileSpan, TILE, wmsSource, wmtsSource, type Box, type TileSource } from './sources';
 
-/** How long a new patch or a new layer may take before what has arrived is shown anyway. */
-const PATCH_WAIT = 2500;
+/**
+ * How long a new patch or a new layer may take before what has arrived is shown anyway. The close-up
+ * goes on screen soon: the tiles still on their way then sharpen it one by one, which on a slow link
+ * beats seconds of the blurry global map (the cells not loaded yet keep what was under them).
+ */
+const PATCH_WAIT = 600;
 const GLOBAL_WAIT = 4000;
 
 /** Largest side of one WMS piece, in pixels. */
@@ -67,30 +72,39 @@ function remember(key: string, make: () => Promise<Pic | null>, composite = fals
   return promise;
 }
 
+/** Tiles the close-ups still want: a load none of them wants any more is cancelled (see tileWants). */
+const wants = createWants();
+
 function loadImage(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    // A request that hangs for 20 s is cancelled.
-    const timer = window.setTimeout(() => {
-      img.onerror = null;
+    const settle = (pic: HTMLImageElement | null) => {
+      window.clearTimeout(timer);
+      img.onload = img.onerror = null;
+      wants.done(url);
+      resolve(pic);
+    };
+    // A request that hangs for 20 s is cancelled, and so is one no view wants any more.
+    const stop = () => {
       img.src = '';
-      resolve(null);
-    }, 20000);
+      settle(null);
+    };
+    const timer = window.setTimeout(stop, 20000);
+    wants.loading(url, stop);
     img.crossOrigin = 'anonymous';
     img.decoding = 'async';
-    img.onload = () => {
-      window.clearTimeout(timer);
-      resolve(img);
-    };
-    img.onerror = () => {
-      window.clearTimeout(timer);
-      resolve(null);
-    };
+    img.onload = () => settle(img);
+    img.onerror = () => settle(null);
     img.src = url;
   });
 }
 
-const loadTile = (url: string) => remember(url, () => loadImage(url));
+/** A tile picture; `pin` (the default) means it must finish even if no close-up wants it later. */
+const loadTile = (url: string, pin = true) => {
+  const p = remember(url, () => loadImage(url));
+  if (pin && !ready.has(url)) wants.pin(url);
+  return p;
+};
 
 /** Swath tile with its black orbit gaps cleared and, if there is one, the other satellite under it. */
 async function composeGaps(mainUrl: string, underUrl: string | null): Promise<Pic | null> {
@@ -142,7 +156,7 @@ async function composeGaps(mainUrl: string, underUrl: string | null): Promise<Pi
 
 /** A day's tile with its gaps filled from the other days' tiles, nearest day first. */
 async function composeDays(mainUrl: string, fillUrls: string[]): Promise<Pic | null> {
-  const [main, ...fills] = await Promise.all([loadTile(mainUrl), ...fillUrls.map(loadTile)]);
+  const [main, ...fills] = await Promise.all([loadTile(mainUrl), ...fillUrls.map((u) => loadTile(u))]);
   if (!main && !fills.some(Boolean)) return null;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = TILE;
@@ -160,11 +174,11 @@ function tileKey(source: TileSource, z: number, r: number, c: number): string {
   return source.gaps ? `gaps:${url}|${source.gaps.under?.(z, r, c) ?? ''}` : url;
 }
 
-function fetchTile(source: TileSource, z: number, r: number, c: number): Promise<Pic | null> {
+function fetchTile(source: TileSource, z: number, r: number, c: number, pin = true): Promise<Pic | null> {
   const url = source.url(z, r, c);
   if (source.compose) return remember(url, () => source.compose!(z, r, c), true);
   if (source.fills) return remember(tileKey(source, z, r, c), () => composeDays(url, source.fills!.map((f) => f(z, r, c))), true);
-  if (!source.gaps) return loadTile(url);
+  if (!source.gaps) return loadTile(url, pin);
   const under = source.gaps.under?.(z, r, c) ?? null;
   return remember(tileKey(source, z, r, c), () => composeGaps(url, under), true);
 }
@@ -296,6 +310,8 @@ export class TiledLayer {
   private back: HTMLCanvasElement | null = null;
   private globalOnScreen = false;
   private patchKey = '';
+  /** The tiles the close-up being built asked for (cancelled when the next one no longer needs them). */
+  private patchUrls: string[] = [];
   /** Source of the patch the GPU shows now. */
   private patchShown = '';
   /** Bounds of the patch being loaded; they take effect when it is complete. */
@@ -364,6 +380,7 @@ export class TiledLayer {
     window.clearTimeout(this.patchTimer);
     this.globalJobs.clear();
     this.dropPatchJobs();
+    this.swapWants([]);
     if (!source) {
       // Nothing to show: clear at once.
       this.globalOnScreen = false;
@@ -580,6 +597,8 @@ export class TiledLayer {
     const key = `${source.id}|${z}|${range.c0},${range.c1},${range.r0},${range.r1}`;
     if (key === this.patchKey) return;
     this.patchKey = key;
+    /** The level of the close-up drawn under the new one (the one on screen, or the one still loading). */
+    const underZ = this.patchCommitted ? this.shownZ : this.patchZ;
     this.patchZ = z;
     const gen = ++this.patchGen;
     this.dropPatchJobs();
@@ -595,6 +614,7 @@ export class TiledLayer {
     // arrive the view only gets sharper, instead of breaking into holes down to the blurry global
     // map. Pictures only: points and lines would smear.
     const under = source.progressive && !source.area ? this.snapshotPatch(source.id) : null;
+    const underCells = new Set<string>();
     // The GPU keeps showing the old patch (texture and bounds untouched) until the new one is
     // complete, so the view never shows a mix of sharp and stretched tiles.
     if (canvas.width !== width || canvas.height !== height) {
@@ -628,7 +648,10 @@ export class TiledLayer {
         for (let c = 0; c < cols; c++) {
           const w = lonW + c * s;
           const n = latN - r * s;
-          if (w >= oW && w + s <= oE && n <= oN && n - s >= oS) mask.ctx.fillRect(c, r, 1, 1);
+          if (w >= oW && w + s <= oE && n <= oN && n - s >= oS) {
+            mask.ctx.fillRect(c, r, 1, 1);
+            underCells.add(`${r + range.r0},${c + range.c0}`);
+          }
         }
       }
     }
@@ -645,6 +668,7 @@ export class TiledLayer {
       // Pieces of 2 x 2 tiles on a fixed grid: their URLs repeat, so the cache serves pans.
       const span = 2 * s;
       const pieces: (() => void)[] = [];
+      const urls: string[] = [];
       for (let R = Math.floor(range.r0 / 2); R <= Math.floor(range.r1 / 2); R++) {
         for (let C = Math.floor(range.c0 / 2); C <= Math.floor(range.c1 / 2); C++) {
           const w = -180 + C * span;
@@ -656,9 +680,11 @@ export class TiledLayer {
           if (wPx <= 0 || hPx <= 0) continue;
           const x = (2 * C - range.c0) * TILE;
           const y = (2 * R - range.r0) * TILE;
+          const url = source.area({ s: south, w, n, e }, wPx, hPx, R + C);
+          urls.push(url);
           pieces.push(() =>
             this.trackPatch(
-              loadTile(source.area!({ s: south, w, n, e }, wPx, hPx, R + C))
+              loadTile(url, false)
                 .then((img) => {
                   if (!img || gen !== this.patchGen) return;
                   ctx.drawImage(img, x, y, wPx, hPx);
@@ -675,6 +701,7 @@ export class TiledLayer {
         }
       }
       this.patchPending = pieces.length;
+      this.swapWants(urls);
       pieces.forEach((start) => start());
       if (!pieces.length) this.commitPatch(gen, source.id);
       return;
@@ -683,21 +710,34 @@ export class TiledLayer {
     // Start from what is in memory: the tile itself if it was seen before, otherwise the nearest
     // coarser tile stretched (shown only if the sharp one is late).
     let exact = 0;
+    /** Cells that hold their own tile: a coarser one arriving late must not cover it. */
+    const sharp = new Set<string>();
+    /** How coarse the stand-in under each cell is (levels above z; 99: none). */
+    const coarse = new Map<string, number>();
     for (let r = range.r0; r <= range.r1; r++) {
       for (let c = range.c0; c <= range.c1; c++) {
+        // The old close-up under this cell is as coarse as the levels between them (finer: as good as sharp).
+        const before = underCells.has(`${r},${c}`) && underZ >= 0 ? Math.max(0, z - underZ) : 99;
+        coarse.set(`${r},${c}`, before);
         for (let k = 0; k <= 4 && z - k > this.globalLevel; k++) {
+          if (k > 0 && k >= before) break;
           const img = ready.get(tileKey(source, z - k, r >> k, c >> k));
           if (!img) continue;
           const part = TILE >> k;
           ctx.drawImage(img, (c & ((1 << k) - 1)) * part, (r & ((1 << k) - 1)) * part, part, part, (c - range.c0) * TILE, (r - range.r0) * TILE, TILE, TILE);
           mask.ctx.fillRect(c - range.c0, r - range.r0, 1, 1);
-          if (k === 0) exact++;
+          coarse.set(`${r},${c}`, k);
+          if (k === 0) {
+            exact++;
+            sharp.add(`${r},${c}`);
+          }
           break;
         }
       }
     }
     this.dirtyPatch = true;
     if (exact === range.count) {
+      this.swapWants([]);
       this.commitPatch(gen, source.id);
       return;
     }
@@ -709,11 +749,50 @@ export class TiledLayer {
     for (let r = range.r0; r <= range.r1; r++) for (let c = range.c0; c <= range.c1; c++) tiles.push([r, c]);
     tiles.sort((a, b) => Math.hypot(a[0] - rc, a[1] - cc) - Math.hypot(b[0] - rc, b[1] - cc));
     this.patchPending = tiles.length;
+
+    // Two levels coarser first: one or two tiles that cover the whole view, so a slow link shows a
+    // fair picture at once instead of the global map's giant pixels while the sharp tiles trickle in.
+    // Pictures only (points and lines would smear), and only where nothing as good is in memory.
+    const k = 2;
+    const parents: [number, number][] = [];
+    if (source.progressive && !source.compose && !source.fills && !source.gaps && z - k > this.globalLevel) {
+      for (let R = range.r0 >> k; R <= range.r1 >> k; R++) {
+        for (let C = range.c0 >> k; C <= range.c1 >> k; C++) {
+          let worse = false;
+          for (let r = Math.max(range.r0, R << k); r <= Math.min(range.r1, ((R + 1) << k) - 1); r++)
+            for (let c = Math.max(range.c0, C << k); c <= Math.min(range.c1, ((C + 1) << k) - 1); c++) if ((coarse.get(`${r},${c}`) ?? 99) > k) worse = true;
+          if (worse && !ready.has(tileKey(source, z - k, R, C))) parents.push([R, C]);
+        }
+      }
+    }
+    // Plain picture tiles can be cancelled once a later view no longer needs them; composites cannot.
+    this.swapWants(source.compose || source.fills || source.gaps ? [] : [...parents.map(([R, C]) => source.url(z - k, R, C)), ...tiles.map(([r, c]) => source.url(z, r, c))]);
+    for (const [R, C] of parents) {
+      void fetchTile(source, z - k, R, C, false).then((img) => {
+        if (!img || gen !== this.patchGen) return;
+        const part = TILE >> k;
+        for (let r = Math.max(range.r0, R << k); r <= Math.min(range.r1, ((R + 1) << k) - 1); r++) {
+          for (let c = Math.max(range.c0, C << k); c <= Math.min(range.c1, ((C + 1) << k) - 1); c++) {
+            const cell = `${r},${c}`;
+            if (sharp.has(cell) || (coarse.get(cell) ?? 99) <= k) continue;
+            coarse.set(cell, k);
+            ctx.drawImage(img, (c & ((1 << k) - 1)) * part, (r & ((1 << k) - 1)) * part, part, part, (c - range.c0) * TILE, (r - range.r0) * TILE, TILE, TILE);
+            this.patchRects.push([(c - range.c0) * TILE, (r - range.r0) * TILE, TILE, TILE]);
+            mask.ctx.fillRect(c - range.c0, r - range.r0, 1, 1);
+          }
+        }
+        this.dirtyPatch = true;
+        // The stand-in is worth showing at once: it replaces the global map's giant pixels.
+        if (this.patchCommitted) this.scheduleFlush();
+        else this.commitPatch(gen, source.id);
+      });
+    }
     for (const [r, c] of tiles) {
       this.trackPatch(
-        fetchTile(source, z, r, c)
+        fetchTile(source, z, r, c, false)
           .then((img) => {
             if (!img || gen !== this.patchGen) return;
+            sharp.add(`${r},${c}`);
             // A stretched parent may sit under this tile; transparent layers must not show it through.
             if (source.transparent) ctx.clearRect((c - range.c0) * TILE, (r - range.r0) * TILE, TILE, TILE);
             ctx.drawImage(img, (c - range.c0) * TILE, (r - range.r0) * TILE, TILE, TILE);
@@ -842,6 +921,7 @@ export class TiledLayer {
     this.patchCommitted = true;
     window.clearTimeout(this.patchTimer);
     this.dropPatchJobs();
+    this.swapWants([]);
     this.patchShown = '';
     this.shownZ = -1;
     this.patchUploaded = '';
@@ -893,6 +973,13 @@ export class TiledLayer {
     this.report();
   }
 
+  /** The new close-up's tiles become wanted, then the old one's are let go (and cancelled if no one else wants them). */
+  private swapWants(urls: string[]): void {
+    for (const u of urls) wants.want(u);
+    for (const u of this.patchUrls) wants.unwant(u);
+    this.patchUrls = urls;
+  }
+
   private scheduleFlush(): void {
     if (this.flushTimer) return;
     // Upload at most every 120 ms while tiles stream in; the last batch flushes right after.
@@ -933,6 +1020,7 @@ export class TiledLayer {
     this.patchKey = '';
     this.globalJobs.clear();
     this.dropPatchJobs();
+    this.swapWants([]);
     window.clearTimeout(this.flushTimer);
     window.clearTimeout(this.patchTimer);
     window.clearTimeout(this.globalTimer);
