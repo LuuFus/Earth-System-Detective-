@@ -111,8 +111,10 @@ export function parseRadiation(devices: Device[], now: number): RadStation[] {
 export const isOldRad = (s: RadStation, now = Date.now()) => now - Date.parse(s.time) > RAD_OLD_HOURS * 3600_000;
 
 /**
- * Levels of the dose rate, µSv/h: low and normal natural background, raised (granite, mountains,
- * some spots), high (contaminated land such as parts of the Chornobyl zone).
+ * Levels of the dose rate, µSv/h: the ordinary background of most Ukrainian towns (the SaveEcoBot
+ * network's median is about 0.11), natural background above typical (up to 0.3, counted as
+ * normal), raised (granite, mountains, some spots), high (contaminated land such as parts of the
+ * Chornobyl zone).
  */
 export const RAD_STEPS = [0.15, 0.3, 1];
 export const RAD_COLORS = [0x34d17a, 0x9ad94a, 0xffb020, 0xff5a5f];

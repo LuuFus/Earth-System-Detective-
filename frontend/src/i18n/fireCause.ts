@@ -84,9 +84,9 @@ const uk: Words = {
       case 'strike':
         return `${date(e.date)} за ${nf(e.km)} км — ${e.title}.`;
       case 'front':
-        return `До окупованої території ${nf(e.km)} км (DeepState).`;
+        return `Від пожежі до окупованої території того тижня ${nf(e.km)} км (DeepState).`;
       case 'border':
-        return `До кордону з Росією ${nf(e.km)} км: прикордоння обстрілюють щодня.`;
+        return `Від пожежі до кордону з Росією ${nf(e.km)} км: від 2022 року прикордоння обстрілюють майже щодня.`;
       case 'occupied':
         return 'Точка на окупованій території (DeepState).';
       case 'land':
@@ -191,9 +191,9 @@ const en: Words = {
       case 'strike':
         return `${date(e.date)}, ${nf(e.km)} km away: ${e.title}.`;
       case 'front':
-        return `The occupied territory is ${nf(e.km)} km away (DeepState).`;
+        return `The occupied territory that week was ${nf(e.km)} km from the fire (DeepState).`;
       case 'border':
-        return `The border with Russia is ${nf(e.km)} km away: the border area is shelled every day.`;
+        return `The border with Russia is ${nf(e.km)} km from the fire: since 2022 the border area has been shelled almost every day.`;
       case 'occupied':
         return 'The point is in occupied territory (DeepState).';
       case 'land':

@@ -41,6 +41,15 @@ export type Imagery = {
   fillDays?: number;
   /** One picture with no dates (population, a reference map): no timeline. */
   static?: boolean;
+  /** One picture a year (land cover): dated by the year alone. */
+  yearly?: boolean;
+  /** Months in which the map is almost empty (snow in summer): turning the layer on then shows `month` instead. */
+  emptyMonths?: number[];
+  /**
+   * Months the product skips (YYYY-MM, checked against GIBS): a request for one of them shows the
+   * nearest month that exists instead of an empty globe, and the date shown says which.
+   */
+  gaps?: string[];
 };
 
 /** Where the numbers for the chart come from. */
@@ -188,8 +197,8 @@ export const variables: Variable[] = [
     group: 'water',
     name: { uk: 'Опади', en: 'Precipitation' },
     definition: {
-      uk: 'Скільки води випало дощем і снігом. MERRA-2 уточнює модель за вимірюваннями опадів, тому ряд можна порівнювати рік до року.',
-      en: 'How much water fell as rain and snow. MERRA-2 corrects the model against measured rainfall, so years can be compared with each other.',
+      uk: 'Скільки води випало дощем і снігом. MERRA-2 уточнює модель за вимірюваннями опадів, тому ряд можна порівнювати рік до року. Карта показує, скільки в середньому випадало за добу в обраному місяці, а графік — суму за рік.',
+      en: 'How much water fell as rain and snow. MERRA-2 corrects the model against measured rainfall, so years can be compared with each other. The map shows the mean per day in the chosen month, the chart the total for the year.',
     },
     unit: { uk: 'мм', en: 'mm' },
     trendUnit: { uk: 'мм за 10 років', en: 'mm per decade' },
@@ -218,8 +227,8 @@ export const variables: Variable[] = [
     group: 'water',
     name: { uk: 'Волога ґрунту', en: 'Soil moisture' },
     definition: {
-      uk: 'Наскільки вологий ґрунт у шарі, де ростуть корені рослин: 0% зовсім сухий, 100% насичений водою. Показує посухи краще, ніж самі опади.',
-      en: 'How wet the soil is in the layer where plant roots grow: 0% is bone dry, 100% saturated. Shows droughts better than rainfall alone.',
+      uk: 'Наскільки вологий ґрунт у шарі, де ростуть корені рослин. Показує посухи краще, ніж самі опади. Карта й графік рахують по-різному: карта показує, яку частку об’єму ґрунту займає вода (навіть дуже мокрий ґрунт має лише близько 45%), а графік — наскільки ґрунт насичений водою (0% зовсім сухий, 100% повний води). Тому для того самого місця карта дає менше число, ніж графік.',
+      en: 'How wet the soil is in the layer where plant roots grow. Shows droughts better than rainfall alone. The map and the chart count it differently: the map shows what share of the soil volume is water (even very wet soil holds only about 45%), the chart how saturated the soil is (0% bone dry, 100% full of water). So for the same place the map gives a smaller number than the chart.',
     },
     unit: { uk: '%', en: '%' },
     trendUnit: { uk: 'відсоткових пунктів за 10 років', en: 'percentage points per decade' },
@@ -248,8 +257,8 @@ export const variables: Variable[] = [
     group: 'water',
     name: { uk: 'Вологість повітря', en: 'Humidity' },
     definition: {
-      uk: 'Відносна вологість біля землі: скільки водяної пари в повітрі порівняно з максимумом, який воно може втримати за цієї температури.',
-      en: 'Relative humidity near the ground: how much water vapour the air holds compared with the most it could hold at that temperature.',
+      uk: 'Відносна вологість біля землі: скільки водяної пари в повітрі порівняно з максимумом, який воно може втримати за цієї температури. Карта показує денні вимірювання супутника, а графік — середнє за всю добу, тож на карті число зазвичай трохи менше.',
+      en: 'Relative humidity near the ground: how much water vapour the air holds compared with the most it could hold at that temperature. The map shows the satellite’s daytime measurements, the chart the mean over the whole day, so the map usually reads a little lower.',
     },
     unit: { uk: '%', en: '%' },
     trendUnit: { uk: 'відсоткових пунктів за 10 років', en: 'percentage points per decade' },
@@ -267,6 +276,7 @@ export const variables: Variable[] = [
       last: '2026-09-01',
       month: 7,
       native: 0,
+      gaps: ['2025-05', '2025-06'],
     },
     series: { kind: 'power', parameter: 'RH2M', aggregate: 'mean' },
     years: POWER_YEARS,
@@ -335,6 +345,7 @@ export const variables: Variable[] = [
       first: '2000-03-01',
       last: '2026-10-01',
       month: 7,
+      gaps: ['2025-04'],
     },
     series: { kind: 'grid', file: 'ndvi/ukraine', unit: 1, combine: 'mean', coverage: { uk: 'Числа поки є лише над Україною та сусідніми районами (44-53° пн. ш., 22-41° сх. д.), і місце має вміщатися туди цілком: для країни, що виходить за цю рамку, число описувало б лише її частину. Оберіть місце в Україні або змінну з NASA POWER (температура, опади, волога).', en: 'Numbers cover Ukraine and its neighbourhood only for now (44-53° N, 22-41° E), and the place has to fit inside whole: for a country reaching beyond it, the number would describe only part of it. Pick a place in Ukraine or a NASA POWER variable (temperature, rain, moisture).' } },
     years: [2001, 2025],
@@ -418,13 +429,13 @@ export const variables: Variable[] = [
     group: 'people',
     name: { uk: 'Нічні вогні', en: 'Night lights' },
     definition: {
-      uk: 'Світло міст, доріг і заводів уночі, яке бачить прилад VIIRS. Коли світла зникає, це часто означає знеструмлення або спустіння міст.',
-      en: 'Light from cities, roads and factories at night, seen by VIIRS. When the light disappears it often means power cuts or emptied towns.',
+      uk: 'Світло міст, доріг і заводів уночі на знімку однієї ночі з приладу VIIRS (нічний канал). Коли світла зникає, це часто означає знеструмлення або спустіння міст. Це звичайний знімок, а не виміряна яскравість: хмари, місячне світло й полярне сяйво теж змінюють картину, тож дві ночі варто порівнювати обережно.',
+      en: 'Light from cities, roads and factories in one night’s image from the VIIRS night band. When the light disappears it often means power cuts or emptied towns. It is a plain image, not a measured brightness: clouds, moonlight and aurora change it too, so compare two nights with care.',
     },
-    unit: { uk: 'яскравість', en: 'radiance' },
+    unit: { uk: 'яскравість знімка', en: 'image brightness' },
     trendUnit: { uk: 'за 10 років', en: 'per decade' },
-    source: { uk: 'VIIRS, супутник Suomi NPP', en: 'VIIRS on Suomi NPP' },
-    sourceUrl: 'https://blackmarble.gsfc.nasa.gov/',
+    source: { uk: 'VIIRS Day/Night Band, супутник Suomi NPP (знімок за ніч)', en: 'VIIRS Day/Night Band on Suomi NPP (one night’s image)' },
+    sourceUrl: 'https://www.earthdata.nasa.gov/data/instruments/viirs',
     imagery: {
       layer: 'VIIRS_SNPP_DayNightBand',
       matrixSet: '1km',
@@ -443,8 +454,8 @@ export const variables: Variable[] = [
     group: 'land',
     name: { uk: 'Пожежі', en: 'Fires' },
     definition: {
-      uk: 'Точки, де прилад VIIRS за добу зафіксував незвично гарячу поверхню: лісові, степові й польові пожежі, зокрема спричинені обстрілами, а також газові факели. У числах факели й заводи не враховано.',
-      en: 'Places where VIIRS detected an unusually hot surface in a day: forest, grass and field fires, including those started by shelling, and gas flares. Flares and plants are left out of the numbers.',
+      uk: 'Точки, де прилад VIIRS за добу зафіксував незвично гарячу поверхню: лісові, степові й польові пожежі, зокрема спричинені обстрілами, а також газові факели. Карта малює точки п’яти супутників, а числа на графіку рахують лише один (VIIRS на Suomi NPP), щоб роки можна було чесно порівнювати; тому на карті точок більше. У числах факели й заводи не враховано, а 2012 рік неповний: архів починається 20 січня.',
+      en: 'Places where VIIRS detected an unusually hot surface in a day: forest, grass and field fires, including those started by shelling, and gas flares. The map draws the points of five satellites, while the chart counts one only (VIIRS on Suomi NPP) so years compare fairly; that is why the map shows more points. Flares and plants are left out of the numbers, and 2012 is incomplete: the archive starts on 20 January.',
     },
     unit: { uk: 'точок вогню', en: 'fire points' },
     trendUnit: { uk: 'точок вогню за 10 років', en: 'fire points per decade' },
@@ -540,14 +551,24 @@ const mapLayers: Variable[] = [
     group: 'water',
     name: { uk: 'Сніговий покрив', en: 'Snow cover' },
     definition: {
-      uk: 'Яку частку місяця земля була під снігом, за приладом MODIS на супутнику Terra. Показує, як змінюються зими.',
-      en: 'The share of the month the ground was under snow, from MODIS on the Terra satellite. Shows how winters are changing.',
+      uk: 'Яка частка землі була під снігом у середньому за місяць, за приладом MODIS на супутнику Terra. Показує, як змінюються зими: оберіть зимовий місяць, улітку снігу майже немає.',
+      en: 'How much of the ground was under snow on average over the month, from MODIS on the Terra satellite. Shows how winters are changing: pick a winter month, there is almost no snow in summer.',
     },
     unit: { uk: '%', en: '%' },
     trendUnit: PER_DECADE,
     source: { uk: 'MODIS Terra, NSIDC', en: 'MODIS Terra, NSIDC' },
     sourceUrl: 'https://nsidc.org/data/mod10cm',
-    imagery: { layer: 'MODIS_Terra_L3_Snow_Cover_Monthly_Average_Pct', matrixSet: '2km', format: 'image/png', time: 'monthly', first: '2000-03-01', last: '2026-10-01', month: 1 },
+    imagery: {
+      layer: 'MODIS_Terra_L3_Snow_Cover_Monthly_Average_Pct',
+      matrixSet: '2km',
+      format: 'image/png',
+      time: 'monthly',
+      first: '2000-03-01',
+      last: '2026-10-01',
+      month: 1,
+      gaps: ['2000-08', '2002-03', '2016-02', '2022-10'],
+      emptyMonths: [5, 6, 7, 8, 9],
+    },
   },
   {
     id: 'seaice',
@@ -566,10 +587,10 @@ const mapLayers: Variable[] = [
   {
     id: 'imerg',
     group: 'water',
-    name: { uk: 'Опади за добу (GPM)', en: 'Daily precipitation (GPM)' },
+    name: { uk: 'Сила дощу за день (GPM)', en: 'Rain rate on a day (GPM)' },
     definition: {
-      uk: 'Скільки дощу й снігу випало за добу за місією GPM: супутники з радарами й мікрохвильовими приладами бачать опади навіть над океаном.',
-      en: 'How much rain and snow fell in a day, from the GPM mission: satellites with radar and microwave instruments see rain even over the ocean.',
+      uk: 'Наскільки сильно йшли дощ і сніг того дня, за місією GPM: супутники з радарами й мікрохвильовими приладами бачать опади навіть над океаном. Це сила дощу в міліметрах за годину, а не сума за добу; слабкіше 0,1 мм/год на карті не показано.',
+      en: 'How hard rain and snow fell that day, from the GPM mission: satellites with radar and microwave instruments see rain even over the ocean. It is a rain rate in millimetres an hour, not a daily total; below 0.1 mm/h is not shown.',
     },
     unit: { uk: 'мм/год', en: 'mm/h' },
     trendUnit: PER_DECADE,
@@ -624,14 +645,24 @@ const mapLayers: Variable[] = [
     group: 'air',
     name: { uk: 'Чадний газ (CO)', en: 'Carbon monoxide (CO)' },
     definition: {
-      uk: 'Чадний газ у середній атмосфері за приладом AIRS. Його дають пожежі й спалювання палива; шлейфи видно за тисячі кілометрів від джерела.',
-      en: 'Carbon monoxide in the middle atmosphere from the AIRS instrument. Fires and burning fuel produce it; plumes show thousands of kilometres from the source.',
+      uk: 'Чадний газ на висоті близько 5 км (рівень 500 гПа), а не біля землі, за приладом AIRS. Його дають пожежі й спалювання палива; шлейфи видно за тисячі кілометрів від джерела.',
+      en: 'Carbon monoxide at about 5 km up (the 500 hPa level), not at the ground, from the AIRS instrument. Fires and burning fuel produce it; plumes show thousands of kilometres from the source.',
     },
     unit: { uk: 'ppbv', en: 'ppbv' },
     trendUnit: PER_DECADE,
     source: { uk: 'AIRS на супутнику Aqua', en: 'AIRS on Aqua' },
     sourceUrl: 'https://airs.jpl.nasa.gov/',
-    imagery: { layer: 'AIRS_L3_Carbon_Monoxide_500hPa_Volume_Mixing_Ratio_Monthly_Day', matrixSet: '2km', format: 'image/png', time: 'monthly', first: '2002-09-01', last: '2026-09-01', month: 8, native: 0 },
+    imagery: {
+      layer: 'AIRS_L3_Carbon_Monoxide_500hPa_Volume_Mixing_Ratio_Monthly_Day',
+      matrixSet: '2km',
+      format: 'image/png',
+      time: 'monthly',
+      first: '2002-09-01',
+      last: '2026-09-01',
+      month: 8,
+      native: 0,
+      gaps: ['2025-05', '2025-06'],
+    },
   },
   {
     id: 'wind10',
@@ -652,14 +683,23 @@ const mapLayers: Variable[] = [
     group: 'land',
     name: { uk: 'Типи земель', en: 'Land cover' },
     definition: {
-      uk: 'Що вкриває землю: ліси, луки, поля, міста, пустелі, лід, за річною класифікацією MODIS. Порівняйте роки, щоб побачити вирубки чи зростання міст.',
-      en: 'What covers the land: forest, grassland, cropland, cities, desert, ice, from the yearly MODIS classification. Compare years to see clearing or growing cities.',
+      uk: 'Що вкриває землю: ліси, луки, поля, міста, пустелі, лід, за річною класифікацією MODIS (клітинки по 500 м). Добре показує загальну картину; зміна класу в одній клітинці між сусідніми роками часто є похибкою класифікації, тож зміни видно лише на великих площах і за багато років.',
+      en: 'What covers the land: forest, grassland, cropland, cities, desert, ice, from the yearly MODIS classification (500 m cells). Good for the general pattern; a class change in one cell between neighbouring years is often classification error, so changes show only over large areas and many years.',
     },
     unit: { uk: 'клас', en: 'class' },
     trendUnit: PER_DECADE,
     source: { uk: 'MODIS (MCD12Q1), LP DAAC', en: 'MODIS (MCD12Q1), LP DAAC' },
     sourceUrl: 'https://lpdaac.usgs.gov/products/mcd12q1v061/',
-    imagery: { layer: 'MODIS_Combined_L3_IGBP_Land_Cover_Type_Annual', matrixSet: '500m', format: 'image/png', time: 'monthly', first: '2001-01-01', last: '2024-01-01', month: 1 },
+    imagery: {
+      layer: 'MODIS_Combined_L3_IGBP_Land_Cover_Type_Annual',
+      matrixSet: '500m',
+      format: 'image/png',
+      time: 'monthly',
+      first: '2001-01-01',
+      last: '2024-01-01',
+      month: 1,
+      yearly: true,
+    },
   },
   {
     id: 'population',
@@ -690,12 +730,25 @@ export const groups: { id: Variable['group']; name: Text }[] = [
 
 /** The date shown for a variable in a given year (and month for monthly layers). */
 export function imageryDate(img: Imagery, year: number, month = img.month, day?: number): string {
-  const mm = String(month).padStart(2, '0');
+  const mm = String(img.yearly ? 1 : month).padStart(2, '0');
   const dd = String(img.time === 'daily' ? (day ?? img.day ?? 15) : 1).padStart(2, '0');
   const date = `${year}-${mm}-${dd}`;
   if (date < img.first) return img.first;
   if (date > img.last) return img.last;
+  if (img.time === 'monthly' && img.gaps?.includes(date.slice(0, 7))) return nearestMonth(img, year, month);
   return date;
+}
+
+/** The month nearest to a skipped one that the layer has (earlier first on a tie), YYYY-MM-01. */
+function nearestMonth(img: Imagery, year: number, month: number): string {
+  for (let k = 1; k <= 12; k++) {
+    for (const step of [-k, k]) {
+      const m0 = year * 12 + (month - 1) + step;
+      const date = `${Math.floor(m0 / 12)}-${String((m0 % 12) + 1).padStart(2, '0')}-01`;
+      if (date >= img.first && date <= img.last && !img.gaps?.includes(date.slice(0, 7))) return date;
+    }
+  }
+  return img.first;
 }
 
 /** The dates within `days` of `date` (nearest first, before then after), inside the layer's range. */

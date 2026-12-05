@@ -186,3 +186,14 @@ describe('the picked day across years', () => {
     expect(reducer(s, { type: 'year', year: 2020 }).day).toBe('2020-11-29');
   });
 });
+
+describe('turning on a layer that is empty in the month picked', () => {
+  it('opens snow on its own winter month instead of July', () => {
+    const s = reducer({ ...initialState, month: 7 }, { type: 'variable', id: 'snow' });
+    expect(s.month).toBe(1);
+  });
+  it('keeps the month for snow in winter and for other layers', () => {
+    expect(reducer({ ...initialState, month: 12 }, { type: 'variable', id: 'snow' }).month).toBe(12);
+    expect(reducer({ ...initialState, month: 7 }, { type: 'variable', id: 'ndvi' }).month).toBe(7);
+  });
+});

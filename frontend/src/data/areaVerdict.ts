@@ -271,7 +271,7 @@ export function houseVerdict(f: AreaFacts): Verdict {
   const war = f.war;
   if (war?.occupiedNow) {
     bad = true;
-    why.push({ k: 'occupiedNow', sign: -1 });
+    why.push({ k: 'occupiedNow', sign: -1, v: { share: Math.round(war.nowShare * 100) } });
   } else if (war && war.frontKm <= 25) {
     bad = true;
     why.push({ k: 'frontNear', sign: -1, v: { km: war.frontKm } });
@@ -369,7 +369,7 @@ export function farmVerdict(f: AreaFacts, wrb: string | null): Verdict {
   const war = f.war;
   if (war?.occupiedNow || (war && war.frontKm <= 25)) {
     bad = true;
-    why.push({ k: war.occupiedNow ? 'occupiedNow' : 'frontNear', sign: -1, v: { km: war.frontKm } });
+    why.push({ k: war.occupiedNow ? 'occupiedNow' : 'frontNear', sign: -1, v: { km: war.frontKm, share: Math.round(war.nowShare * 100) } });
   } else if (war?.occupiedEver) {
     bad = true;
     why.push({ k: 'minesField', sign: -1 });

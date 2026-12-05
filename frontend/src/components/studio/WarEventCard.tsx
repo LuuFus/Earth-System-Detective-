@@ -149,7 +149,8 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
   const title = warTitle(event, lang, (d) => t.wave(whenText({ from: d }, lang)));
   const near = cities && !event.wide ? nearestCity(cities, event.lat, event.lon, 40) : null;
   const where = event.wide ? (event.mainPlace ? t.hardest(event.mainPlace[lang]) : t.acrossUkraine) : near ? (near.km < 8 ? near.city[lang] : lang === 'uk' ? `${near.city.uk} (за ${Math.round(near.km)} км)` : `${near.city.en} (${Math.round(near.km)} km away)`) : event.place;
-  const num = (n: number, min?: boolean) => (min ? t.atLeast(nf.format(n)) : nf.format(n));
+  const num = (n: number, min?: boolean, max?: number) => (max ? `${nf.format(n)}–${nf.format(max)}` : min ? t.atLeast(nf.format(n)) : nf.format(n));
+  const counted = event.deaths !== undefined || event.injured !== undefined;
   const text = event.text[lang] ?? event.text.en;
   const english = lang === 'uk' && !event.text.uk && !!event.text.en;
   const article = (lang === 'uk' && event.wiki.uk) || event.wiki.en;
@@ -187,13 +188,13 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
       {event.deaths !== undefined && (
         <div>
           <dt>{t.dead}</dt>
-          <dd className="war__dead">{num(event.deaths, event.deathsMin)}</dd>
+          <dd className="war__dead">{num(event.deaths, event.deathsMin, event.deathsMax)}</dd>
         </div>
       )}
       {event.injured !== undefined && (
         <div>
           <dt>{t.injured}</dt>
-          <dd>{num(event.injured, event.injuredMin)}</dd>
+          <dd>{num(event.injured, event.injuredMin, event.injuredMax)}</dd>
         </div>
       )}
       {(event.missiles || event.drones) && (
@@ -210,6 +211,7 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
       )}
     </dl>
   );
+  const tollNote = counted && <p className="note war__toll-note">{event.tollNote ? `${event.tollNote[lang]} ${t.tollFrom}` : t.tollFrom}</p>;
 
   const links = (
     <p className="legend__src">
@@ -231,6 +233,7 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
     <>
       <PhotoSlider photos={photos} />
       {meta}
+      {tollNote}
       {story.length > 0 && (
         <section className="war-story">
           <h2>{t.story}</h2>
@@ -278,6 +281,7 @@ export function WarEventCard({ event, onClose }: { event: WarEvent; onClose: () 
         {t.details}
       </button>
       {meta}
+      {tollNote}
       {text && (
         <div>
           <p>{text}</p>

@@ -14,6 +14,9 @@ import { loadAllRefineries } from './refineries';
 import { variableById } from './variables';
 import { loadWarEvents } from './warEvents';
 
+/** The full-scale invasion: fires before it are not put down to the war. */
+const WAR_FROM = '2022-02-24';
+
 /** The fire layers of the archive (VIIRS and MODIS). */
 const LAYERS: FireLayer[] = variableById.fires.imagery!.satellites ?? [];
 /** VIIRS only (375 m), for "the same square kilometre on earlier days". */
@@ -143,12 +146,16 @@ export async function fireReport(where: FireWhere, lang: 'uk' | 'en', frame: Wea
   }
 
   const strike = events ? strikeNear(events.events, lat, lon, at) : null;
-  const latest = occ?.frames[occ.frames.length - 1];
-  // In Ukraine: how far the occupied territory is (DeepState, the latest week), and Russia, which
-  // shells the border regions from across it every day.
+  // In Ukraine, from the full-scale invasion on: how far the occupied territory was in the week of
+  // the fire (DeepState; the first week, 3 April 2022, for the weeks before it), and Russia, which
+  // shells the border regions from across it. An older fire is not read as the war at all.
   const ua = country?.code === 'UA';
-  const frontKm = latest && ua ? Math.round(distanceToRings(latest.rings, lat, lon)) : null;
-  const ru = ua ? shapes?.get('RU') : null;
+  const day = new Date(at).toISOString().slice(0, 10);
+  const wartime = ua && day >= WAR_FROM;
+  const weeks = occ?.frames.filter((f) => !f.pre) ?? [];
+  const week = wartime ? ([...weeks].reverse().find((f) => f.date <= day) ?? weeks[0]) : undefined;
+  const frontKm = week ? Math.round(distanceToRings(week.rings, lat, lon)) : null;
+  const ru = wartime ? shapes?.get('RU') : null;
   const borderKm = ru ? Math.round(distanceToRings(ru.rings, lat, lon)) : null;
   const city = cities ? nearestCity(cities, lat, lon, 60) : null;
   const vk = volcanoKm(lat, lon);

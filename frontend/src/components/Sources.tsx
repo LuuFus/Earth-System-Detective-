@@ -10,8 +10,16 @@ const GROUPS: { id: 'nasa' | 'weather' | 'ukraine' | 'maps'; items: Item[] }[] =
   {
     id: 'nasa',
     items: [
-      { name: 'NASA GIBS / Worldview', what: { uk: 'Знімки Землі: Blue Marble, Landsat, VIIRS, MODIS, MERRA-2, рельєф ASTER', en: 'Earth imagery: Blue Marble, Landsat, VIIRS, MODIS, MERRA-2, ASTER relief' }, url: 'https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api' },
-      { name: 'NASA Black Marble', what: { uk: 'Нічні вогні Землі (VIIRS)', en: 'Earth at night (VIIRS)' }, url: 'https://blackmarble.gsfc.nasa.gov/' },
+      {
+        name: 'NASA GIBS / Worldview',
+        what: {
+          uk: 'Знімки й карти шарів: Blue Marble, Landsat, MODIS (Terra, Aqua), VIIRS, модель MERRA-2, OMI (Aura), AIRS (Aqua), AMSR2 (GCOM-W1), GPM IMERG, GHRSST MUR, SEDAC GPW, рельєф ASTER',
+          en: 'Imagery and layer maps: Blue Marble, Landsat, MODIS (Terra, Aqua), VIIRS, the MERRA-2 model, OMI (Aura), AIRS (Aqua), AMSR2 (GCOM-W1), GPM IMERG, GHRSST MUR, SEDAC GPW, ASTER relief',
+        },
+        url: 'https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api',
+      },
+      { name: 'NASA Black Marble', what: { uk: 'Вогні міст на нічній стороні глобуса', en: 'City lights on the night side of the globe' }, url: 'https://blackmarble.gsfc.nasa.gov/' },
+      { name: 'VIIRS Day/Night Band (Suomi NPP)', what: { uk: 'Шар «Нічні вогні»: знімок однієї ночі', en: 'The Night lights layer: one night’s image' }, url: 'https://www.earthdata.nasa.gov/data/instruments/viirs' },
       { name: 'NASA FIRMS', what: { uk: 'Пожежі й теплові аномалії, зараз і в архівах', en: 'Fires and thermal anomalies, now and archived' }, url: 'https://www.earthdata.nasa.gov/data/tools/firms' },
       { name: 'NASA GISS GISTEMP v4', what: { uk: 'Аномалії температури з 1880 року', en: 'Temperature anomalies since 1880' }, url: 'https://data.giss.nasa.gov/gistemp/' },
       { name: 'NASA POWER', what: { uk: 'Температура, опади, вологість, вітер у точці', en: 'Temperature, rain, humidity and wind at a point' }, url: 'https://power.larc.nasa.gov/' },

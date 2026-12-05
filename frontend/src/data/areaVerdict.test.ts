@@ -50,7 +50,7 @@ function field(over: Partial<AreaFacts> = {}): AreaFacts {
     fires: { sampled: 104, fireDays: 1, detections: 1, years: 2, from: '2024-12-01', to: '2026-11-29', days: [] },
     green: { ndvi: 0.6, date: '2026-07-01' },
     density: 40,
-    war: { occupiedEver: false, occupiedNow: false, since: null, frontKm: 190, borderKm: 160 },
+    war: { occupiedEver: false, occupiedNow: false, nowShare: 0, everShare: 0, earlyGap: false, since: null, frontKm: 190, borderKm: 160 },
     ...over,
   };
 }
@@ -166,7 +166,7 @@ describe('answers', () => {
   });
 
   it('land that was occupied is not for building until it is demined', () => {
-    const f = field({ war: { occupiedEver: true, occupiedNow: false, since: '2022-03-01', frontKm: 60, borderKm: 120 } });
+    const f = field({ war: { occupiedEver: true, occupiedNow: false, nowShare: 0, everShare: 1, earlyGap: false, since: '2022-03-01', frontKm: 60, borderKm: 120 } });
     const h = houseVerdict(f);
     expect(h.level).toBe('poor');
     expect(h.why[0].k).toBe('mines');

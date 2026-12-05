@@ -391,6 +391,7 @@ const uk = {
     dead: 'Загинули',
     injured: 'Поранені',
     atLeast: (n: string) => `щонайменше ${n}`,
+    tollFrom: 'Числа — зі статті Вікіпедії та її джерел на час збору даних; інші джерела можуть давати інші.',
     launched: 'Випустила Росія',
     missiles: 'ракети',
     drones: 'дрони',
@@ -486,6 +487,7 @@ const uk = {
     sinceDate: (date: string) => `приблизно з ${date}`,
     country: (pct: number, date: string) => `Тимчасово окуповано близько ${pct}% території України (DeepState, ${date}).`,
     here: 'Тимчасово окупована територія',
+    earlyGap: 'Мапа DeepState починається 3 квітня 2022 року: чи було це місце окуповане в лютому–березні 2022-го, коли російські війська тримали частину півночі України, вона не показує.',
   },
   onNow: {
     title: 'Що зараз увімкнено',
@@ -965,6 +967,7 @@ const en: Studio = {
     dead: 'Killed',
     injured: 'Injured',
     atLeast: (n: string) => `at least ${n}`,
+    tollFrom: 'Counts are from the Wikipedia article and its sources at the time the data was gathered; other sources may give other numbers.',
     launched: 'Russia launched',
     missiles: 'missiles',
     drones: 'drones',
@@ -1060,6 +1063,7 @@ const en: Studio = {
     sinceDate: (date: string) => `since about ${date}`,
     country: (pct: number, date: string) => `About ${pct}% of Ukraine is temporarily occupied (DeepState, ${date}).`,
     here: 'Temporarily occupied territory',
+    earlyGap: 'The DeepState map begins on 3 April 2022: it cannot show whether this place was occupied in February–March 2022, when Russian forces held parts of northern Ukraine.',
   },
   onNow: {
     title: 'What is on now',

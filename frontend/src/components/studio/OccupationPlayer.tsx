@@ -157,7 +157,11 @@ export function OccupationPlayer({ history, onPos, onClose, className = '', even
                 <button type="button" className="occ-event" onClick={() => openEvent(e)}>
                   <GlyphBadge name={WAR_KINDS[e.kind].icon} color={WAR_KINDS[e.kind].color} size={20} />
                   <span className="occ-event__title">{titleOf(e)}</span>
-                  {e.deaths !== undefined && e.deaths > 0 && <span className="occ-event__dead">{war.dead}: {nf.format(e.deaths)}</span>}
+                  {e.deaths !== undefined && e.deaths > 0 && !e.campaign && (
+                    <span className="occ-event__dead">
+                      {war.dead}: {e.deathsMax ? `${nf.format(e.deaths)}–${nf.format(e.deathsMax)}` : e.deathsMin ? war.atLeast(nf.format(e.deaths)) : nf.format(e.deaths)}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}

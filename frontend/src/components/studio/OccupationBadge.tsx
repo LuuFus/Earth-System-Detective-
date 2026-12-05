@@ -2,7 +2,7 @@
 // and when. For Ukraine as a whole, the share occupied now. From the DeepState weekly map.
 
 import { whenText } from '../../data/hints';
-import { occupiedShare } from '../../data/occupation';
+import { inEarlyNorth, occupiedShare } from '../../data/occupation';
 import { useOccHistory, useOccupation } from '../../hooks/useOccupation';
 import { useI18n } from '../../i18n/I18n';
 import { useStudio } from '../../i18n/useStudio';
@@ -20,7 +20,8 @@ export function OccupationBadge({ lat, lon, country }: { lat: number; lon: numbe
   }
   if (!place) return null;
   const o = place.occupation;
-  if (o.kind === 'free') return null;
+  // Occupied in February–March 2022 before the weekly map begins: say the map cannot tell.
+  if (o.kind === 'free') return inEarlyNorth(lat, lon) ? <p className="occ-badge occ-badge--free">{t.earlyGap}</p> : null;
   // The weekly map starts in April 2022: a place taken before then shows only the year.
   const firstWeek = place.history.frames.find((f) => !f.pre)?.date;
   const since = (date: string, pre: boolean) => (pre ? t.since2014 : date === firstWeek ? t.since2022 : t.sinceDate(whenText({ from: date }, lang)));

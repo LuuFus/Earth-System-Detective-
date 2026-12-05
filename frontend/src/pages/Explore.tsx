@@ -102,6 +102,15 @@ const BOTH_PANELS_FROM = 1500;
 
 /** The 3D Earth studio: globe, tool rail, panels, analysis drawer and timeline. */
 /** A hotspot's name: its country, and the biggest town near it (or how far the nearest one is). */
+/**
+ * The date one picture of a layer is of, in words: the day for daily layers, the month for monthly
+ * ones, the year for yearly ones ("15 липня 2025", "липень 2025", "2020").
+ */
+function imageryWhen(img: NonNullable<Variable['imagery']>, date: string, lang: 'uk' | 'en'): string {
+  if (img.yearly) return date.slice(0, 4);
+  return whenText({ from: img.time === 'daily' ? date : date.slice(0, 7) }, lang);
+}
+
 function hotspotName(h: Hotspot, code: string, cities: WorldCity[] | null, lang: 'uk' | 'en'): string {
   const country = code ? countryName(code, lang) : `${h.lat.toFixed(1)}°, ${h.lon.toFixed(1)}°`;
   const close = cities ? townsAround(cities, h.lat, h.lon, 300, 1)[0] : undefined;
@@ -732,6 +741,13 @@ export default function Explore() {
 
   // Before/after shutter: the left side shows `compare`, the right side the timeline year.
   const comparing = state.compare !== null && showYear;
+  const sideLabel = useCallback(
+    (year: number) => {
+      const img = state.variable !== 'gistemp' ? variable?.imagery : undefined;
+      return img && variable ? imageryWhen(img, dateOf(variable, img, year), lang) : String(year);
+    },
+    [state.variable, variable, dateOf, lang],
+  );
   const leftYear = Math.min(yearRange[1], Math.max(yearRange[0], state.compare ?? yearRange[0]));
   const leftClimate = useClimateLayer(comparing && state.variable === 'gistemp', 'year', leftYear, state.from, state.to);
   const leftImagery = useMemo(() => (comparing ? imageryFor(leftYear) : null), [comparing, imageryFor, leftYear]);
@@ -739,9 +755,16 @@ export default function Explore() {
   const globeCompare = useMemo<GlobeCompare | null>(
     () =>
       comparing
-        ? { imagery: leftImagery, data: leftData, leftLabel: String(leftYear), rightLabel: String(state.year), handleLabel: s.timeline.handle }
+        ? {
+            imagery: leftImagery,
+            data: leftData,
+            // Each side names the picture it shows: one month or one day of the year, not the year.
+            leftLabel: sideLabel(leftYear),
+            rightLabel: sideLabel(state.year),
+            handleLabel: s.timeline.handle,
+          }
         : null,
-    [comparing, leftImagery, leftData, leftYear, state.year, s.timeline.handle],
+    [comparing, leftImagery, leftData, leftYear, state.year, s.timeline.handle, sideLabel],
   );
   const compareStart = state.variable === 'gistemp' ? 1950 : yearRange[0];
   // The other layers on at the same time, for the same year. While two years are compared on the
@@ -1096,21 +1119,31 @@ export default function Explore() {
   // The value of the map layer under the pointer (read by the readout as the pointer moves).
   const layerLineAt = (p: GlobePoint): string | null => {
     let layerLine: string | null = null;
+    // While two years are compared, the half of the shutter under the pointer decides the year read.
+    const left = comparing && globe.current?.sideAt(p.lat, p.lon) === 'left';
+    const year = left ? leftYear : state.year;
     if (state.variable === 'gistemp' && climate.data && climate.field) {
-      const v = climate.field.values[cellIndex(climate.data.meta, p.lat, p.lon)];
-      const unit = state.gistempMode === 'trend' ? t.explore.readout.perDecade : '°C';
-      layerLine = `${variableById.gistemp.name[lang]}: ${Number.isFinite(v) ? `${numberFormat(lang, state.gistempMode === 'trend' ? 2 : 1)(v)} ${unit}` : s.readout.noData}`;
+      const field = left ? leftClimate.field : climate.field;
+      const meta = (left ? leftClimate.data : climate.data)?.meta ?? climate.data.meta;
+      const v = field ? field.values[cellIndex(meta, p.lat, p.lon)] : NaN;
+      const trend = state.gistempMode === 'trend';
+      const unit = trend ? t.explore.readout.perDecade : '°C';
+      const when = trend ? '' : ` (${year})`;
+      layerLine = `${variableById.gistemp.name[lang]}${when}: ${Number.isFinite(v) ? `${numberFormat(lang, trend ? 2 : 1)(v)} ${unit}` : s.readout.noData}`;
     } else if (variable?.imagery?.points) {
-      // Fire points of one archive day: whether a point is under the pointer, and which day it is.
+      // Fire points of one archive day: whether a point is drawn under the pointer, and which day it is.
       const c = globe.current?.sampleImagery(p.lat, p.lon);
-      const day = dateOf(variable, variable.imagery, state.year);
+      const day = dateOf(variable, variable.imagery, year);
       layerLine = liveText.layerScale.fireDay(whenText({ from: day }, lang), !!c && c[3] > 40);
     } else if (variable) {
-      // Any NASA GIBS layer: the colour under the pointer read back through the layer's colour map.
+      // Any NASA GIBS layer: the colour under the pointer read back through the layer's colour map,
+      // with the date that picture is of.
       const c = colorMap ? globe.current?.sampleImagery(p.lat, p.lon) : null;
       const hit = c && c[3] > 40 && colorMap ? lookup(colorMap, c[0], c[1], c[2]) : null;
       const value = hit ? entryText(variable.id, hit.entry, lang) : null;
-      layerLine = `${variable.name[lang]}: ${value ? (colorMap!.numeric ? liveText.layerScale.level(value, levelWord(hit!.at, lang)) : value) : colorMap ? liveText.layerScale.noValue : ''}`.replace(/: $/, '');
+      const img = variable.imagery;
+      const when = img && !img.static ? ` (${imageryWhen(img, dateOf(variable, img, year), lang)})` : '';
+      layerLine = `${variable.name[lang]}${when}: ${value ? (colorMap!.numeric ? liveText.layerScale.level(value, levelWord(hit!.at, lang)) : value) : colorMap ? liveText.layerScale.noValue : ''}`.replace(/: $/, '');
     }
     if (state.radiation) {
       // The nearest station within 25 km: a reading at a place, not a guess between stations.

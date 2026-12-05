@@ -95,8 +95,8 @@ export const events: ChartEvent[] = [
     year: 2020,
     label: { uk: 'Карантин', en: 'Lockdown' },
     detail: {
-      uk: 'Карантин COVID-19 навесні 2020 року: у багатьох країнах різко впав рух транспорту.',
-      en: 'COVID-19 lockdowns in spring 2020: road traffic dropped sharply in many countries.',
+      uk: 'Карантин COVID-19 навесні 2020 року: у багатьох країнах на кілька тижнів різко впав рух транспорту, найпомітніше в Китаї та на півночі Італії. У річному середньому над Україною помітного спаду NO₂ немає.',
+      en: 'COVID-19 lockdowns in spring 2020: road traffic dropped sharply for a few weeks in many countries, most visibly in China and northern Italy. The yearly mean over Ukraine shows no clear drop in NO₂.',
     },
     variables: ['no2'],
   },

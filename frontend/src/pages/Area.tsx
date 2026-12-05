@@ -701,7 +701,11 @@ export default function Area() {
             <h2 id="area-war-h" className="war__h2">
               {t.warTitle}
             </h2>
-            {f.war.occupiedEver || f.war.occupiedNow ? reasons(house.why.filter((w) => ['occupiedNow', 'frontNear', 'mines'].includes(w.k))) : <p className="city__lead">{t.warNone}</p>}
+            {f.war.occupiedEver || f.war.occupiedNow ? (
+              reasons(house.why.filter((w) => ['occupiedNow', 'frontNear', 'mines'].includes(w.k)))
+            ) : (
+              <p className="city__lead">{f.war.earlyGap ? t.warGap : t.warNone}</p>
+            )}
             <p className="note">
               {t.frontKm(f.war.frontKm)}
               {f.war.borderKm !== null && ` ${t.borderKm(f.war.borderKm)}`}

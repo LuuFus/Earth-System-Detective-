@@ -72,6 +72,15 @@ export function occupationAt(frames: Pick<OccFrame, 'rings' | 'date' | 'pre'>[],
   return { kind: 'occupied', since: since.date, pre: since.pre };
 }
 
+/**
+ * The north where Russian forces held ground from 24 February to early April 2022 (parts of the
+ * Kyiv, Chernihiv, Sumy and Zhytomyr regions: Bucha, Hostomel, Borodianka, the Chornobyl zone),
+ * before the first DeepState week of 3 April 2022. A rough box, used only to say that the history
+ * does not cover those weeks there, never to call a place occupied.
+ */
+export const EARLY_NORTH = { s: 50.2, n: 52.4, w: 29.0, e: 35.7 };
+export const inEarlyNorth = (lat: number, lon: number) => lat >= EARLY_NORTH.s && lat <= EARLY_NORTH.n && lon >= EARLY_NORTH.w && lon <= EARLY_NORTH.e;
+
 /** Whether a place is inside the history's box at all (outside it there is nothing to load). */
 export const nearUkraine = (h: Pick<OccHistory, 'box'> | null, lat: number, lon: number) =>
   h ? lat >= h.box.s && lat <= h.box.n && lon >= h.box.w && lon <= h.box.e : lat >= 44 && lat <= 52.5 && lon >= 22 && lon <= 40.3;

@@ -25,8 +25,15 @@ export type WarEvent = {
   title: { uk: string; en: string };
   deaths?: number;
   deathsMin?: boolean;
+  /** The highest estimate, when the sources give a range ("53–62"). */
+  deathsMax?: number;
   injured?: number;
   injuredMin?: boolean;
+  injuredMax?: number;
+  /** Who counted and when, where the count needs it (two counts that differ, a range of estimates). */
+  tollNote?: Text;
+  /** A campaign over many months: its total is not shown on the week it began. */
+  campaign?: boolean;
   missiles?: number;
   drones?: number;
   weapons: string[];
@@ -106,7 +113,64 @@ function loader<T>(path: string) {
   };
 }
 
-export const loadWarEvents = loader<WarEvents>('data/ukraine/war-events.json');
+/**
+ * Counts read from an infobox that say more, or less, than the article and its sources do:
+ * corrected here so a rebuild of the data cannot bring them back.
+ */
+const TOLL_FIXES: Record<string, Partial<WarEvent>> = {
+  // The infobox adds the 16 missing to the 59 dead.
+  'september-2024-poltava-strike': {
+    deaths: 59,
+    deathsMin: true,
+    tollNote: { uk: 'Ще 16 людей вважали зниклими безвісти.', en: 'A further 16 people were listed as missing.' },
+  },
+  // 600 is the highest estimate (AP), not a lower bound.
+  'mariupol-theatre-airstrike': {
+    deaths: 12,
+    deathsMin: false,
+    deathsMax: 600,
+    tollNote: {
+      uk: 'Оцінки дуже різняться: від щонайменше 12 (Amnesty International) до 600 (Associated Press).',
+      en: 'Estimates vary widely: from at least 12 (Amnesty International) to 600 (Associated Press).',
+    },
+  },
+  'olenivka-prison-massacre': { deaths: 53, deathsMax: 62, injured: 75, injuredMax: 130 },
+  'bucha-massacre': {
+    tollNote: {
+      uk: '458 — стільки тіл знайшла влада України в Бучанській громаді (серпень 2022). ООН задокументувала вбивства щонайменше 73 цивільних у самій Бучі.',
+      en: '458 is the number of bodies Ukrainian authorities recovered in the Bucha community (August 2022). The UN documented the killing of at least 73 civilians in Bucha itself.',
+    },
+  },
+  'human-safari-terror-campaign': {
+    deathsMin: true,
+    injuredMin: true,
+    campaign: true,
+    tollNote: {
+      uk: 'Сумарно за всю кампанію з травня 2024 року, за звітом ООН (жовтень 2025), а не за один тиждень.',
+      en: 'The total for the whole campaign since May 2024, from a UN report (October 2025), not for one week.',
+    },
+  },
+  'destruction-of-the-kakhovka-dam': {
+    deathsMin: true,
+    tollNote: {
+      uk: 'Джерела рахують по-різному: 59 — у статті Вікіпедії, 31 — у звіті CEOBS (за інші території й дати).',
+      en: 'Sources count differently: 59 in the Wikipedia article, 31 in the CEOBS report (other areas and dates).',
+    },
+  },
+};
+
+/** The events with the corrected counts. */
+export function fixTolls(events: WarEvent[]): WarEvent[] {
+  return events.map((e) => (TOLL_FIXES[e.id] ? { ...e, ...TOLL_FIXES[e.id] } : e));
+}
+
+const loadRawWarEvents = loader<WarEvents>('data/ukraine/war-events.json');
+let fixedEvents: Promise<WarEvents> | null = null;
+export const loadWarEvents = (): Promise<WarEvents> => {
+  fixedEvents ??= loadRawWarEvents().then((d) => ({ ...d, events: fixTolls(d.events) }));
+  fixedEvents.catch(() => (fixedEvents = null));
+  return fixedEvents;
+};
 
 export type WarSection = { title: string; text: string };
 /** The long account of one event (data-pipeline/build_war_details.py), loaded when it is opened. */

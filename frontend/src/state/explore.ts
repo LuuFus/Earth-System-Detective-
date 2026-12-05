@@ -232,9 +232,13 @@ export function reducer(state: ExploreState, action: Action): ExploreState {
     case 'variable': {
       const id = action.id;
       const layers = id ? withLayer(state, id, false) : { variable: null, extra: [] };
+      // A layer that is almost empty in the month picked (snow in July) opens on its own month.
+      const img = id ? variableById[id].imagery : undefined;
+      const month = img?.emptyMonths?.includes(state.month) ? img.month : state.month;
       return {
         ...state,
         ...layers,
+        month,
         year: yearFor(id, state.year),
         chartVariable: chartFor(id, state.chartVariable),
         caseId: null,

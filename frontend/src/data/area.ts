@@ -25,7 +25,7 @@ import { nearestOnLines, type LatLon } from './areaPlaces';
 import { lastJuly, overpass, sampleLayer } from './placeStats';
 import { soilIn, type Soil } from './soil';
 import { variableById } from './variables';
-import { insideRings } from './occupation';
+import { inEarlyNorth, insideRings, occupationAt, type Occupation } from './occupation';
 import { loadCities, nearestCity } from './cities';
 import type { Text } from './variables';
 
@@ -656,29 +656,54 @@ export async function densityIn(b: Box): Promise<number | null> {
 
 // ---------- the war (Ukraine) ----------
 
-export type WarFacts = { occupiedEver: boolean; occupiedNow: boolean; since: string | null; frontKm: number; borderKm: number | null };
+export type WarFacts = {
+  /** Some part of the area was occupied in a week of the DeepState history (from 3 April 2022). */
+  occupiedEver: boolean;
+  /** Some part of the area is occupied in the last week. */
+  occupiedNow: boolean;
+  /** The share of the area (of a 5 × 5 grid of points) occupied in the last week, and in any week. */
+  nowShare: number;
+  everShare: number;
+  since: string | null;
+  /**
+   * The area is in the north occupied in February and March 2022, before the history starts, and
+   * the history shows no occupation: those weeks are simply not in the data.
+   */
+  earlyGap: boolean;
+  /** Distances from the middle of the area, km. */
+  frontKm: number;
+  borderKm: number | null;
+};
+
+/** A grid of n × n points over the area, corners included. */
+function gridOver(b: Box, n: number): LatLon[] {
+  const out: LatLon[] = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) out.push({ lat: b.s + ((b.n - b.s) * i) / (n - 1), lon: b.w + ((b.e - b.w) * j) / (n - 1) });
+  return out;
+}
 
 export async function warAt(b: Box, country: string | null): Promise<WarFacts | null> {
   const c = centre(b);
   if (country !== 'UA') return null;
   const [occ, shapes] = await Promise.all([loadOccHistory().catch(() => null), loadCountries().catch(() => null)]);
   if (!occ?.frames.length) return null;
-  // Any corner or the middle in the occupied area of any week since 2022.
-  const pts = [c, { lat: b.s, lon: b.w }, { lat: b.s, lon: b.e }, { lat: b.n, lon: b.w }, { lat: b.n, lon: b.e }];
-  let since: string | null = null;
-  for (const f of occ.frames) {
-    if (f.pre) continue;
-    if (pts.some((p) => insideRings(f.rings, p.lat, p.lon))) {
-      since = f.date;
-      break;
-    }
-  }
-  const last = occ.frames[occ.frames.length - 1];
+  const frames = occ.frames.filter((f) => !f.pre);
+  if (!frames.length) return null;
+  // Each point's story through the weeks since April 2022 (the 2014 line is a frame of its own, left out).
+  const pts = gridOver(b, 5);
+  const stories = pts.map((p) => occupationAt(frames, p.lat, p.lon));
+  const ever = stories.filter((o): o is Exclude<Occupation, { kind: 'free' }> => o.kind !== 'free');
+  const since = ever.length ? ever.map((o) => o.since).sort()[0] : null;
+  const last = frames[frames.length - 1];
+  const nowShare = pts.filter((p) => insideRings(last.rings, p.lat, p.lon)).length / pts.length;
   const ru = shapes?.get('RU');
   return {
-    occupiedEver: since !== null,
-    occupiedNow: pts.some((p) => insideRings(last.rings, p.lat, p.lon)),
+    occupiedEver: ever.length > 0,
+    occupiedNow: nowShare > 0,
+    nowShare,
+    everShare: ever.length / pts.length,
     since,
+    earlyGap: ever.length === 0 && [c, ...pts].some((p) => inEarlyNorth(p.lat, p.lon)),
     frontKm: Math.round(distanceToRings(last.rings, c.lat, c.lon)),
     borderKm: ru ? Math.round(distanceToRings(ru.rings, c.lat, c.lon)) : null,
   };

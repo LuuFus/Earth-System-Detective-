@@ -142,8 +142,13 @@ export type GlobeApi = {
   cancelSelect: () => void;
   /** Fire story clock, hours since the story start (cheap: one uniform). */
   setStoryTime: (hours: number) => void;
-  /** The colour of the map layer at a place (RGBA), to read its value from the layer's colour map. */
+  /**
+   * The colour of the map layer at a place (RGBA), to read its value from the layer's colour map.
+   * While two years are compared, a place left of the shutter line is read from the left year.
+   */
   sampleImagery: (lat: number, lon: number) => [number, number, number, number] | null;
+  /** Which side of the before/after shutter a place is drawn on; null when nothing is compared. */
+  sideAt: (lat: number, lon: number) => 'left' | 'right' | null;
   /** The front layer's canvas was repainted in place (an animation): upload it again. */
   touchFront: () => void;
   /** Smoke carried by the wind (a smoke scene), drawn every frame while set. */
@@ -1956,8 +1961,16 @@ function createGlobe(host: HTMLElement, opts: { reduced: boolean; lang: Lang }, 
       flow.canvas.hidden = !wind;
     },
     sampleImagery(lat, lon) {
+      const u = (lon + 180) / 360;
+      const v = (lat + 90) / 180;
+      if (api.sideAt(lat, lon) === 'left') return imageryMeshL.visible ? imageryL.sample(u, v) : null;
       if (!imageryMesh.visible) return null;
-      return imagery.sample((lon + 180) / 360, (lat + 90) / 180);
+      return imagery.sample(u, v);
+    },
+    sideAt(lat, lon) {
+      if (imageryUniforms.uSide.value === 0) return null;
+      const p = fromLatLon(lat, lon, 1).project(camera);
+      return (p.x + 1) / 2 < splitFraction ? 'left' : 'right';
     },
     zoomBy(factor) {
       const p = toLatLon(camera.position);

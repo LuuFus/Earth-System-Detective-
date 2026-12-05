@@ -102,15 +102,15 @@ const ukWhy = (w: Why, nf: N): string => {
     case 'slope_steep':
       return `Круті схили (типово ${n('median', 1)}%, до ${n('max')}%), висоти ${n('min')}–${n('maxH')} м: можливі зсуви, техніка не пройде.`;
     case 'occupiedNow':
-      return 'Окупована територія (DeepState).';
+      return Number(v.share) >= 95 ? 'Окупована територія (DeepState).' : `Частина ділянки (близько ${n('share')}%) — окупована територія (DeepState).`;
     case 'frontNear':
-      return `До лінії фронту ${n('km')} км — тут небезпечно.`;
+      return `Від середини ділянки до лінії фронту ${n('km')} км — тут небезпечно.`;
     case 'mines':
       return 'Ділянка була під окупацією — тут можуть бути міни й нерозірвані снаряди. Будувати лише після перевірки саперами (ДСНС).';
     case 'minesField':
       return 'Земля була під окупацією: перед обробітком її мають перевірити сапери — на полях можуть бути міни.';
     case 'borderNear':
-      return `До кордону з Росією ${n('km')} км — прикордоння обстрілюють.`;
+      return `Від середини ділянки до кордону з Росією ${n('km')} км — прикордоння обстрілюють.`;
     case 'protected':
       return `Охоронна територія «${v.name}»: будувати тут заборонено або дуже обмежено.`;
     case 'protectedPart':
@@ -281,15 +281,15 @@ const enWhy = (w: Why, nf: N): string => {
     case 'slope_steep':
       return `Steep slopes (typically ${n('median', 1)}%, up to ${n('max')}%), heights ${n('min')}–${n('maxH')} m: landslides are possible, machines cannot work.`;
     case 'occupiedNow':
-      return 'Occupied territory (DeepState).';
+      return Number(v.share) >= 95 ? 'Occupied territory (DeepState).' : `Part of the area (about ${n('share')}%) is occupied territory (DeepState).`;
     case 'frontNear':
-      return `The front line is ${n('km')} km away — it is dangerous here.`;
+      return `The front line is ${n('km')} km from the middle of the area — it is dangerous here.`;
     case 'mines':
       return 'The area was occupied — there may be mines and unexploded shells. Build only after deminers (the State Emergency Service) have checked it.';
     case 'minesField':
       return 'The land was occupied: deminers must check it before it is worked — fields may be mined.';
     case 'borderNear':
-      return `The border with Russia is ${n('km')} km away — the border area is shelled.`;
+      return `The border with Russia is ${n('km')} km from the middle of the area — the border area is shelled.`;
     case 'protected':
       return `Protected area "${v.name}": building is banned or strictly limited.`;
     case 'protectedPart':
@@ -725,9 +725,11 @@ const uk = {
   placeLabel: (name: string, km: string) => `${name} · ${km} км`,
   noPlaces: 'У межах 35 км від ділянки на карті OpenStreetMap немає населених пунктів.',
   warTitle: 'Безпека (війна)',
-  warNone: 'Ділянка не була під окупацією (дані DeepState з 2022 року).',
-  frontKm: (km: number) => `До окупованої території ${km} км.`,
-  borderKm: (km: number) => `До кордону з Росією ${km} км.`,
+  warNone: 'На мапах DeepState (щотижня з 3 квітня 2022 року) ця ділянка не була під окупацією.',
+  warGap:
+    'На мапах DeepState (щотижня з 3 квітня 2022 року) ця ділянка не окупована. Але в лютому–березні 2022 року російські війська тримали частину Київщини, Чернігівщини, Сумщини й Житомирщини, а ці тижні в даних не покрито: чи була окупація саме тут, перевірте в місцевої влади. Якщо була, перед будівництвом чи обробітком землю мають перевірити сапери (ДСНС).',
+  frontKm: (km: number) => `Від середини ділянки до окупованої території ${km} км.`,
+  borderKm: (km: number) => `Від середини ділянки до кордону з Росією ${km} км.`,
   mapTitle: 'Знімок ділянки',
   mapNote: 'Безхмарний знімок Sentinel-2 (10 м); при сильному наближенні — детальний знімок Esri (до ~0,5 м: видно будинки й дерева). Знімки зроблено в різні роки.',
   mapZone: {
@@ -963,9 +965,11 @@ const enWords: Words = {
   placeLabel: (name, km) => `${name} · ${km} km`,
   noPlaces: 'OpenStreetMap has no settlement within 35 km of the area.',
   warTitle: 'Safety (the war)',
-  warNone: 'The area was not occupied (DeepState data since 2022).',
-  frontKm: (km) => `The occupied territory is ${km} km away.`,
-  borderKm: (km) => `The border with Russia is ${km} km away.`,
+  warNone: 'The DeepState maps (weekly since 3 April 2022) show no occupation of this area.',
+  warGap:
+    'The DeepState maps (weekly since 3 April 2022) show no occupation here. But in February and March 2022 Russian forces held parts of the Kyiv, Chernihiv, Sumy and Zhytomyr regions, and those weeks are not in the data: ask the local authorities whether this place was occupied. If it was, deminers (the State Emergency Service) must check the land before building or farming.',
+  frontKm: (km) => `The occupied territory is ${km} km from the middle of the area.`,
+  borderKm: (km) => `The border with Russia is ${km} km from the middle of the area.`,
   mapTitle: 'The area from space',
   mapNote: 'A cloud-free Sentinel-2 picture (10 m); close up, a detailed Esri picture (to ~0.5 m: houses and trees show). The pictures are from different years.',
   mapZone: {

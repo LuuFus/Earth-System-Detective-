@@ -141,8 +141,8 @@ export const cases: Case[] = [
     id: 'kakhovka',
     title: { uk: 'Каховське водосховище: до і після', en: 'The Kakhovka Reservoir: before and after' },
     story: {
-      uk: 'Греблю Каховської ГЕС, яку з 2022 року контролювали російські окупанти, зруйновано 6 червня 2023 року. Водосховище площею понад 2 тис. км² спорожніло за кілька днів. Тягніть шторку: ліворуч знімок MODIS за 20 серпня 2022 року, праворуч за 20 серпня 2023-го.',
-      en: 'The Kakhovka dam, held by Russian occupying forces since 2022, was destroyed on 6 June 2023. The reservoir, over 2,000 km², drained within days. Drag the divider: on the left a MODIS image of 20 August 2022, on the right 20 August 2023.',
+      uk: 'Греблю Каховської ГЕС, яку з 2022 року контролювали російські окупанти, зруйновано 6 червня 2023 року. Водосховище площею понад 2 тис. км² втратило більшу частину води приблизно за два тижні. Тягніть шторку: ліворуч знімок MODIS за 20 серпня 2022 року, праворуч за 20 серпня 2023-го.',
+      en: 'The Kakhovka dam, held by Russian occupying forces since 2022, was destroyed on 6 June 2023. The reservoir, over 2,000 km², lost most of its water in about two weeks. Drag the divider: on the left a MODIS image of 20 August 2022, on the right 20 August 2023.',
     },
     variable: 'truecolor',
     year: 2023,
@@ -162,7 +162,7 @@ export const cases: Case[] = [
     title: { uk: 'Чи загоюється озонова діра', en: 'Is the ozone hole healing' },
     story: {
       uk: 'Фреони з холодильників і балончиків руйнували озон над Антарктидою щовесни. За Монреальським протоколом 1987 року країни поступово відмовилися від цих речовин. Подивіться, чи площа діри зменшується з 2000 року і чи значущий цей тренд.',
-      en: 'CFCs from fridges and spray cans destroyed ozone over Antarctica every spring. The 1987 Montreal Protocol banned them. See whether the hole has shrunk since 2000 and whether that trend is significant.',
+      en: 'CFCs from fridges and spray cans destroyed ozone over Antarctica every spring. The 1987 Montreal Protocol phased them out step by step. See whether the hole has shrunk since 2000 and whether that trend is significant.',
     },
     variable: 'ozone',
     year: 2025,

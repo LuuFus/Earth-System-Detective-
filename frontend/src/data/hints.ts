@@ -728,7 +728,7 @@ export const hints: Hint[] = [
       { uk: 'Крапельки в стратосфері відбивають частину сонячного світла назад у космос — тому планета охолола.', en: 'Droplets in the stratosphere reflect part of the sunlight back to space — that is why the planet cooled.' },
     ],
     effects: [
-      { uk: 'Глобальна температура впала приблизно на 0,6 °C на 15 місяців — це видно на графіку GISTEMP у 1992 році.', en: 'Global temperature fell by about 0.6 °C for 15 months — visible on the GISTEMP chart in 1992.' },
+      { uk: 'Глобальна температура впала приблизно на 0,6 °C у найхолодніші місяці; у середньому за 1992 рік — приблизно на 0,2 °C, і саме цей спад видно на річному графіку GISTEMP.', en: 'Global temperature fell by about 0.6 °C in the coldest months; the 1992 yearly mean fell by about 0.2 °C, and that is the dip the yearly GISTEMP chart shows.' },
       { uk: 'Попіл і грязьові потоки (лахари) зруйнували села й поля довкола вулкана.', en: 'Ash and mudflows (lahars) destroyed villages and fields around the volcano.' },
     ],
     action: {
@@ -806,8 +806,8 @@ export const hints: Hint[] = [
     when: { from: '2026-09-12' },
     place: { uk: 'Північний Льодовитий океан', en: 'The Arctic Ocean' },
     text: {
-      uk: '12 вересня 2026 року площа морського льоду в Арктиці була близько 4,6 млн км², на рівні десятого найменшого значення за всі роки супутникових спостережень. Товстого багаторічного льоду стає дедалі менше.',
-      en: 'On 12 September 2026 Arctic sea ice covered about 4.6 million km², tied for the tenth lowest in the satellite record. Thick multiyear ice keeps declining.',
+      uk: '12 вересня 2026 року площа морського льоду в Арктиці була близько 4,6 млн км², на рівні десятого найменшого значення за всі роки супутникових спостережень. Товстого багаторічного льоду стає дедалі менше. Карта льоду на глобусі закінчується 1 вересня 2025 року, тому вона показує минулий рік.',
+      en: 'On 12 September 2026 Arctic sea ice covered about 4.6 million km², tied for the tenth lowest in the satellite record. Thick multiyear ice keeps declining. The ice map on the globe ends on 1 September 2025, so it shows the year before.',
     },
     causes: [
       { uk: 'Потепління клімату від парникових газів; Арктика гріється в кілька разів швидше за планету в цілому.', en: 'Climate warming from greenhouse gases; the Arctic is warming several times faster than the planet as a whole.' },
@@ -879,8 +879,8 @@ export const hints: Hint[] = [
       { uk: 'Діра щороку займає до 20–28 млн км² — більше за Антарктиду.', en: 'Each year the hole covers up to 20-28 million km² — more than Antarctica.' },
     ],
     action: {
-      uk: 'Монреальський протокол 1987 року заборонив ці речовини; діра повільно затягується, повне відновлення над Антарктидою очікують близько 2066 року.',
-      en: 'The 1987 Montreal Protocol banned these substances; the hole is slowly closing, with full recovery over Antarctica expected around 2066.',
+      uk: 'Монреальський протокол 1987 року поступово вивів ці речовини з ужитку; діра повільно затягується, повне відновлення над Антарктидою очікують близько 2066 року.',
+      en: 'The 1987 Montreal Protocol phased these substances out; the hole is slowly closing, with full recovery over Antarctica expected around 2066.',
     },
     show: { layer: 'ozone', date: '2025-10-01', distance: 2.6 },
     photo: photos.halley,
