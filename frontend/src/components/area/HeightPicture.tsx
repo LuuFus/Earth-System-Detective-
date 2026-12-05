@@ -16,6 +16,8 @@ export type HeightPictureProps = {
   river: number | null;
   /** True while the river level is still being loaded (then "unknown" is not said). */
   riverPending?: boolean;
+  /** Set when no river was found near: how far from the area's edges was searched (km, formatted). Then "no river" is said, not "unknown". */
+  noRiverKm?: string | null;
   /** Optional extra water rise above the river, metres. */
   rise?: number;
 };
@@ -25,7 +27,7 @@ const TOP = 24;
 const BOTTOM = 150;
 const BANDS = [3, 8];
 
-export function HeightPicture({ min, max, river, riverPending = false, rise }: HeightPictureProps) {
+export function HeightPicture({ min, max, river, riverPending = false, noRiverKm = null, rise }: HeightPictureProps) {
   const t = useAreaText().heightPic;
   const { lang } = useI18n();
   // A real minus sign, so a negative number is not mistaken for a range dash.
@@ -90,7 +92,7 @@ export function HeightPicture({ min, max, river, riverPending = false, rise }: H
           {refLabel}
         </text>
       </svg>
-      {river === null && <figcaption className="note">{riverPending ? t.riverPending : t.riverUnknown}</figcaption>}
+      {river === null && <figcaption className="note">{riverPending ? t.riverPending : noRiverKm !== null ? t.noRiver(noRiverKm) : t.riverUnknown}</figcaption>}
     </figure>
   );
 }

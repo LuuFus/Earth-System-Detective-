@@ -177,7 +177,7 @@ type Outline = Awaited<ReturnType<typeof settlementOutline>>;
  * holding anything else up. An answer is kept with the pin it was found for, so an old one is never
  * shown (or let overwrite a newer one) after the pin moves.
  */
-function useRouteAndOutline(ready: boolean, pin: LatLon, nearest: (Place & { km: number }) | null, near: (Place & { km: number }) | null, boxKey: string) {
+function useRouteAndOutline(ready: boolean, pin: LatLon, nearest: (Place & { km: number }) | null, near: (Place & { km: number }) | null, places: Place[], boxKey: string) {
   const key = `${boxKey}|${pin.lat}|${pin.lon}`;
   const [route, setRoute] = useState<{ key: string; route: Route | null } | null>(null);
   const [outline, setOutline] = useState<{ key: string; found: Outline | 'failed' } | null>(null);
@@ -188,7 +188,7 @@ function useRouteAndOutline(ready: boolean, pin: LatLon, nearest: (Place & { km:
       const live = () => !ctrl.signal.aborted;
       if (nearest && nearest.km > 0.5) void routeTo(pin, nearest, ctrl.signal).then((r) => live() && setRoute({ key, route: r }));
       else setRoute({ key, route: null });
-      settlementOutline(pin, near)
+      settlementOutline(pin, near, places)
         .then((found) => live() && setOutline({ key, found }))
         .catch(() => live() && setOutline({ key, found: 'failed' }));
     }, 600);
@@ -211,6 +211,8 @@ export default function Area() {
   const t = useAreaText();
   const { lang } = useI18n();
   const nf = (n: number, digits = 0) => (Number.isFinite(n) ? new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: digits }).format(n) : '—');
+  /** One decimal always ("1,0"), for the walk to the road in km. */
+  const nf1 = (n: number) => (Number.isFinite(n) ? new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n) : '—');
   const size = box ? boxSize(box) : null;
   const tooBig = size ? Math.max(size.width, size.height) > MAX_SIDE_KM : false;
   const { facts, wrb } = useArea(box && !tooBig ? box : null);
@@ -229,11 +231,14 @@ export default function Area() {
   const fromPin = useMemo(() => placesFrom(osmPlaces ?? [], { lat: pin.lat, lon: pin.lon }), [osmPlaces, pin.lat, pin.lon]);
   // The nearest place on the area or within 1.5 km of the pin: the one outlined when no settlement contains the pin.
   const nearPin = useMemo(() => fromPin.find((p) => p.inside || p.km <= 1.5) ?? null, [fromPin]);
-  const lookup = useRouteAndOutline(osmPlaces !== undefined, pin, fromPin[0] ?? null, nearPin, boxKey);
+  const lookup = useRouteAndOutline(osmPlaces !== undefined, pin, fromPin[0] ?? null, nearPin, fromPin, boxKey);
   // Every fire of the area (burnt areas from EFFIS and the FIRMS events), once both sources have answered.
   const effis = facts.effis;
   const firmsDays = facts.fires?.days;
   const allFires = useMemo(() => (effis === undefined || facts.fires === undefined ? null : mergeFires(effis?.fires ?? [], firmsEvents(firmsDays ?? []))), [effis, facts.fires, firmsDays]);
+  // Null is a source that did not answer: both null means the fires could not be checked at all.
+  const firesDown = effis === null && facts.fires === null;
+  const firesPartial = effis === null || facts.fires === null || (effis?.missing.length ?? 0) > 0;
   const burns = useMemo(() => (allFires ?? []).filter((f) => f.outline).map((f) => ({ id: f.id, year: Number(f.start.slice(0, 4)), rings: f.outline! })), [allFires]);
   const [focus, setFocus] = useState<{ tick: number; points: LatLon[] } | null>(null);
   const showFire = (id: string) => {
@@ -323,7 +328,8 @@ export default function Area() {
   const fireLines = (allFires ?? []).slice(0, 10).map((x) => t.factsFire(x.start, x.end, x.ha !== null ? num(x.ha) : null));
   const routeData = lookup.route?.route;
   const routeFact = routeData && routeData.source !== 'straight' && fromPin[0] ? t.factsRoute(t.fromWho(dragged?.key === boxKey), nf(routeData.km, 1), routeData.minutes, fromPin[0].name) : '';
-  const outlineFact = lookup.outline && lookup.outline.found !== 'failed' && lookup.outline.found ? t.factsOutline(lookup.outline.found.name) : '';
+  const outlineFound = lookup.outline && lookup.outline.found !== 'failed' ? lookup.outline.found : null;
+  const outlineFact = outlineFound ? t.factsOutline(t.atPin(dragged?.key === boxKey), outlineFound.name, outlineFound.pinInside) : '';
 
   // Everything the page says, as text: what Gemini is told.
   const factsText = [
@@ -380,23 +386,20 @@ export default function Area() {
     if (!lookup.route) return <p className="note">{t.routeLoading}</p>;
     const r = lookup.route.route;
     if (!r) return null;
-    return (
-      <p>
-        {r.source === 'straight'
-          ? t.routeStraight(from, nearest.name, nf(r.km, r.km < 10 ? 1 : 0))
-          : t.routeBy(from, nearest.name, nf(r.km, r.km < 10 ? 1 : 0), r.minutes, Math.round(r.walkKm * 1000))}
-      </p>
-    );
+    // The way on foot to the road: not said under 20 m, in metres under 1 km, else in km with one decimal.
+    const walkM = Math.round(r.walkKm * 1000);
+    const walk = walkM < 20 ? null : walkM < 1000 ? `${nf(walkM)} ${t.units.m}` : `${nf1(r.walkKm)} ${t.units.km}`;
+    return <p>{r.source === 'straight' ? t.routeStraight(from, nearest.name, nf(r.km, r.km < 10 ? 1 : 0), r.why) : t.routeBy(from, nearest.name, nf(r.km, r.km < 10 ? 1 : 0), r.minutes, walk)}</p>;
   })();
   const outlineLine = (() => {
     if (!lookup.outline) return <p className="note">{t.outlineLoading}</p>;
     const o = lookup.outline.found;
     if (o === 'failed') return <p className="note">{t.outlineFailed}</p>;
-    if (!o) return <p className="note">{t.outlineOutside(t.atPin(moved))}</p>;
+    if (!o) return <p className="note">{t.outlineNone(t.ofPin(moved))}</p>;
     if (o.pinInside) return <p>{t.outlineIn(t.atPin(moved), o.name)}</p>;
-    // Outlined, but not the pin's own settlement: say how far it is and on which side.
+    // Outlined, but not the pin's own settlement: say how far it is from the pin and on which side.
     const place = fromPin.find((p) => p.name === o.name);
-    return <p>{place ? t.outlineNearby(t.atPin(moved), o.name, nf(place.km, place.km < 10 ? 1 : 0), t.dirs[place.dir]) : t.outlineOutside(t.atPin(moved))}</p>;
+    return <p>{place ? t.outlineNearby(t.ofPin(moved), o.name, nf(place.km, place.km < 10 ? 1 : 0), t.dirs[place.dir]) : t.outlineNone(t.ofPin(moved))}</p>;
   })();
   // Roads and power lines: the verdict's lines (from the middle) until the pin is moved, then from the pin.
   const km1 = (km: number) => nf(km, 1);
@@ -427,12 +430,10 @@ export default function Area() {
   // Under the slider, or why there is none. "No river" says only how far from the area's edges was
   // searched (whole km, at its pole-ward edge, where the east-west reach is shortest); the slider
   // itself shows for a river up to 10 km away, which may be found farther north or south.
-  const riverNote =
-    riverBed.state === 'ok'
-      ? t.rise.note
-      : riverBed.state === 'noRiver'
-        ? t.rise.noRiver(nf(Math.floor(checkedRiverKm(Math.max(Math.abs(box.s), Math.abs(box.n))))))
-        : t.rise[riverBed.state];
+  const riverSearchKm = nf(Math.floor(checkedRiverKm(Math.max(Math.abs(box.s), Math.abs(box.n)))));
+  const riverNote = riverBed.state === 'ok' ? t.rise.note : riverBed.state === 'noRiver' ? t.rise.noRiver(riverSearchKm) : t.rise[riverBed.state];
+  // The height picture's caption: rivers were read and none was found near (not "its level is unknown").
+  const noRiverKm = f.osm?.linesKnown && !f.osm.river ? riverSearchKm : null;
   const badge = (cls: string, text: string) => <span className={`area-badge area-badge--${cls}`}>{text}</span>;
   const wait = (part: AreaPart) => (!loaded(part) ? <p className="note area-wait">{t.loading}</p> : facts[part] === null ? <p className="note">{t.noData}</p> : null);
 
@@ -509,7 +510,7 @@ export default function Area() {
                 </li>
                 {explain === s.id && (
                   <li id={`area-explain-${s.id}`} className="area-explain" tabIndex={-1}>
-                    <Explain id={s.id} facts={facts} wrb={wrb} nf={nf} seasons={seasons.mine} />
+                    <Explain id={s.id} facts={facts} wrb={wrb} nf={nf} seasons={seasons.mine} noRiverKm={noRiverKm} />
                     <button type="button" className="chip-btn area-explain__close" onClick={() => closeExplain(s.id)}>
                       {explainText.close}
                     </button>
@@ -603,7 +604,7 @@ export default function Area() {
           </h2>
           {badge(RISK_CLASS[flood.risk], t.flood[flood.risk])}
           {reasons(flood.why)}
-          {f.relief && <HeightPicture min={f.relief.min} max={f.relief.max} river={f.heights?.river ?? null} riverPending={f.heights === undefined} />}
+          {f.relief && <HeightPicture min={f.relief.min} max={f.relief.max} river={f.heights?.river ?? null} riverPending={f.heights === undefined} noRiverKm={noRiverKm} />}
           {(!loaded('water') || !loaded('osm') || !loaded('heights')) && <p className="note area-wait">{t.loading}</p>}
           <p className="note">{t.waterMapNote}</p>
         </section>
@@ -643,10 +644,21 @@ export default function Area() {
             <p className="note area-wait">{t.loading}</p>
           ) : (
             <>
-              {effis === null && <p className="note note--warn">{t.fires.effisDown}</p>}
+              {firesDown ? (
+                <p className="note note--warn">{t.fires.bothDown}</p>
+              ) : (
+                <>
+                  {effis === null && <p className="note note--warn">{t.fires.effisDown}</p>}
+                  {facts.fires === null && <p className="note note--warn">{t.fires.firmsDown}</p>}
+                </>
+              )}
               {effis && effis.missing.length > 0 && <p className="note note--warn">{t.fires.effisMissing}</p>}
               {effis?.truncated && <p className="note note--warn">{t.fires.effisTruncated}</p>}
-              {allFires.length ? <FireList fires={allFires} places={osmPlaces ?? []} country={country} onShow={showFire} /> : <p className="note">{t.fires.none}</p>}
+              {allFires.length ? (
+                <FireList fires={allFires} places={osmPlaces ?? []} country={country} onShow={showFire} />
+              ) : (
+                !firesDown && <p className="note">{firesPartial ? t.fires.nonePartial : t.fires.none}</p>
+              )}
               <p className="note">{t.fires.note}</p>
             </>
           )}

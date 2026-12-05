@@ -1,9 +1,10 @@
 // The four seasons of a place and how it compares: day and night temperature, rain, rainy days,
 // dry spells, the wettest and driest month and the frosts, with a month chart, and (when both sides
-// have data) how much warmer or rainier it is near big water than 50 km from it, and than in a city.
+// have data) how much warmer or rainier it is near big water than 50 km from the middle of the area,
+// away from the water (saying so when that place lies 50 m or more higher or lower), and than in a city.
 // A value that is NaN is never shown: its line is left out.
 
-import { seasonDiff, type ClimateYear, type SeasonId } from '../../data/seasons';
+import { heightGap, seasonDiff, type ClimateYear, type SeasonId } from '../../data/seasons';
 import { useAreaText } from '../../i18n/area';
 
 type N = (n: number, digits?: number) => string;
@@ -14,7 +15,7 @@ export type SeasonsProps = {
   /** The seasons of the area itself; ERA5 daily data, or NASA POWER monthly means when `source` is 'power'. */
   mine: ClimateYear;
   source: 'era5' | 'power';
-  /** A land point about 50 km away from big water, with the water's label and its distance. */
+  /** A land point about 50 km from the middle of the area, away from big water, with the water's label and that distance. */
   far: { climate: ClimateYear; water: string; km: number } | null;
   /** The city to compare with (the user's own, or Kyiv). */
   city: { name: string; climate: ClimateYear } | null;
@@ -36,6 +37,9 @@ export function Seasons({ mine, source, far, city, nf }: SeasonsProps) {
   const s = t.seasons;
   const farDiff = far ? seasonDiff(mine, far.climate) : null;
   const cityDiff = city ? seasonDiff(mine, city.climate) : null;
+  // A far place much higher or lower: the comparison stays, and says that height explains part of it.
+  const gap = far ? heightGap(mine, far.climate) : null;
+  const heightText = gap === null ? null : s.heightPart(gap, nf);
 
   /** The parts of one season's comparison: temperature by day and night, and rain relative to the other place. */
   const parts = (diff: ReturnType<typeof seasonDiff>[SeasonId], other: ClimateYear, id: SeasonId) =>
@@ -68,7 +72,7 @@ export function Seasons({ mine, source, far, city, nf }: SeasonsProps) {
               ))}
               {(water || cityText) && (
                 <div className="area-season__cmp">
-                  {water && far && <p>{s.vsWater(far.water, nf(far.km), water)}</p>}
+                  {water && far && <p>{s.vsWater(far.water, nf(far.km), water, heightText)}</p>}
                   {cityText && city && <p>{s.vsCity(city.name, cityText)}</p>}
                 </div>
               )}

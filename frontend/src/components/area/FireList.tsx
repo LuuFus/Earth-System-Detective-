@@ -187,8 +187,10 @@ function FireCard({
     const e = done.report?.explanation ?? null;
     const p = pickCause(e, fire.land);
     if (p.cause === 'unknown') return null;
-    // Land-naming evidence goes when EFFIS's land won; one line says what EFFIS mapped instead.
-    const kept = (e && !p.fromEffis ? e.evidence : e ? e.evidence.filter((x) => x.k !== 'land') : []).slice(0, 2).map((x) => c.evidence(x, (n) => nf(n), (iso) => day(iso.slice(0, 10))));
+    // When EFFIS's land won, the evidence read from the land around the fire's middle goes (what land it
+    // is, and a town said to be there, which a burnt forest kilometres away contradicts); one line says
+    // what EFFIS mapped instead.
+    const kept = (e && !p.fromEffis ? e.evidence : e ? e.evidence.filter((x) => x.k !== 'land' && x.k !== 'town') : []).slice(0, 2).map((x) => c.evidence(x, (n) => nf(n), (iso) => day(iso.slice(0, 10))));
     return { id: p.cause, confidence: p.confidence, evidence: p.fromEffis && landName ? [t.fires.effisLand(landName), ...kept] : kept, fromLand: p.fromEffis && !e };
   })();
 
@@ -216,7 +218,7 @@ function FireCard({
       {fire.source === 'firms' && !span && <p className="note">{t.fires.seen(range(fire.start, fire.end))}</p>}
       {near && (
         <p className="note">
-          {t.fires.near} {t.fromPin(near.name, nf(near.km, near.km < 10 ? 1 : 0), t.dirs[near.dir])}
+          {t.fires.near(near.name, nf(near.km, near.km < 10 ? 1 : 0), t.dirs[near.dir])}
         </p>
       )}
       {spanLine && <p>{spanLine}</p>}

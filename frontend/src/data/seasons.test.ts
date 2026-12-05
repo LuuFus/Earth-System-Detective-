@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Osm } from './area';
 import { countryExact } from './geo';
-import { awayFromWater, bigWaterNear, climateCached, climateYear, dailyAt, farPoint, fromPower, parseDaily, seaByProbe, seasonDiff, type Daily } from './seasons';
+import { enSeasons, ukSeasons } from '../i18n/area';
+import { archiveHeights, awayFromWater, bigWaterNear, climateCached, climateYear, dailyAt, farPoint, fromPower, heightGap, nearestInHeight, parseDaily, seaByProbe, seasonDiff, type Daily } from './seasons';
 
 vi.mock('./geo', () => ({ countryExact: vi.fn() }));
 afterEach(() => vi.unstubAllGlobals());
@@ -9,7 +10,7 @@ import { distanceKm } from './nearby';
 
 /** Two years (2021 and 2022, 365 days each): -2 °C by day in winter, 25 in summer, rain only every 3rd summer day. */
 const synthetic = (): Daily => {
-  const d: Daily = { time: [], tmax: [], tmin: [], precip: [], snow: [] };
+  const d: Daily = { time: [], tmax: [], tmin: [], precip: [], snow: [], elevation: 120 };
   let summerDay = 0;
   for (const year of [2021, 2022]) {
     for (let i = 0; i < 365; i++) {
@@ -42,6 +43,14 @@ describe('parseDaily', () => {
     expect(d?.tmax[0]).toBe(1);
     expect(d?.tmax[1]).toBeNaN();
     expect(d?.precip[0]).toBeNaN();
+  });
+
+  it('keeps the height the archive gave, and NaN (not 0) when it gave none', () => {
+    const daily = { time: ['2021-01-01'], temperature_2m_max: [1], temperature_2m_min: [-1], precipitation_sum: [0], snowfall_sum: [0] };
+    expect(parseDaily({ elevation: 169.0, daily })?.elevation).toBe(169);
+    expect(parseDaily({ daily })?.elevation).toBeNaN();
+    expect(parseDaily({ elevation: null, daily })?.elevation).toBeNaN();
+    expect(climateYear(parseDaily({ elevation: 42, daily })!, false).elevation).toBe(42);
   });
 });
 
@@ -87,7 +96,7 @@ describe('climateYear', () => {
 
   it('gives NaN for a season without data, not 0', () => {
     const d = synthetic();
-    const cut: Daily = { time: [], tmax: [], tmin: [], precip: [], snow: [] };
+    const cut: Daily = { time: [], tmax: [], tmin: [], precip: [], snow: [], elevation: d.elevation };
     d.time.forEach((t, i) => {
       if (t.slice(5, 7) >= '06' && t.slice(5, 7) <= '08') return;
       cut.time.push(t);
@@ -172,6 +181,7 @@ describe('water and far points', () => {
 
 /** The archive's JSON for a Daily. */
 const asJson = (d: Daily) => ({
+  elevation: Number.isFinite(d.elevation) ? d.elevation : undefined,
   daily: { time: d.time, temperature_2m_max: d.tmax, temperature_2m_min: d.tmin, precipitation_sum: d.precip, snowfall_sum: d.snow },
 });
 const okFetch = (body: unknown) => vi.fn(async () => ({ ok: true, json: async () => body }));
@@ -257,6 +267,7 @@ describe('climateCached', () => {
     expect(again?.seasons.summer.day).toBeNaN();
     expect(again?.seasons.winter.day).toBe(-2);
     expect(again?.lastFrost).toBeNull();
+    expect(again?.elevation).toBe(120);
   });
 });
 
@@ -275,6 +286,96 @@ describe('farPoint', () => {
     vi.mocked(countryExact).mockReset();
     vi.mocked(countryExact).mockResolvedValue(null);
     expect(await farPoint({ lat: 46, lon: 33 }, { lat: 45.9, lon: 33 })).toBeNull();
+  });
+
+  /** Open-Meteo's archive answer for several places: a list in the order asked, each with its height. */
+  const archiveList = (heights: (number | null)[]) =>
+    heights.map((elevation, i) => ({ latitude: 46 + i / 100, longitude: 33, generationtime_ms: 0.03, utc_offset_seconds: 7200, timezone: 'Europe/Kyiv', timezone_abbreviation: 'GMT+2', elevation, ...(i ? { location_id: i } : {}), daily_units: { time: 'iso8601', temperature_2m_max: '°C' }, daily: { time: ['2025-12-31'], temperature_2m_max: [0.6] } }));
+
+  it('takes the point on land nearest the area in height, not the first one', async () => {
+    // A coast at 20 m: straight inland is a 480 m plateau, 30° left is 60 m, 30° right is 200 m.
+    const water = { lat: 45.9, lon: 33 };
+    const c = { lat: 46, lon: 33 };
+    const candidates = awayFromWater(c, water);
+    vi.mocked(countryExact).mockReset();
+    vi.mocked(countryExact).mockImplementation(async (lat) => (lat > 46.3 ? ({} as never) : null));
+    const land: { lat: number; lon: number }[] = [];
+    for (const p of candidates) if (p.lat > 46.3) land.push(p);
+    expect(land).toHaveLength(3);
+    const fetchMock = okFetch(archiveList([20, 480, 60, 200]));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await farPoint(c, water)).toEqual(land[1]);
+    // One short request for the area and every point on land, in that order.
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]));
+    expect(url.origin + url.pathname).toBe('https://archive-api.open-meteo.com/v1/archive');
+    expect(url.searchParams.get('latitude')).toBe([c, ...land].map((p) => p.lat.toFixed(3)).join(','));
+    expect(url.searchParams.get('start_date')).toBe(url.searchParams.get('end_date'));
+  });
+
+  it('falls back to the first point on land when the heights cannot be read', async () => {
+    const water = { lat: 45.9, lon: 33 };
+    const c = { lat: 46, lon: 33 };
+    const candidates = awayFromWater(c, water);
+    vi.mocked(countryExact).mockReset();
+    vi.mocked(countryExact).mockResolvedValue({} as never);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    expect(await farPoint(c, water)).toEqual(candidates[0]);
+    vi.stubGlobal('fetch', okFetch(archiveList([20, 480])));
+    // A list of the wrong length is not trusted either.
+    expect(await farPoint(c, water)).toEqual(candidates[0]);
+  });
+});
+
+describe('archiveHeights', () => {
+  it('reads one height per point, NaN where the archive gave none, and null when it failed', async () => {
+    vi.stubGlobal('fetch', okFetch([{ elevation: 169 }, { elevation: null }]));
+    const h = await archiveHeights([here, { lat: 46, lon: 33 }]);
+    expect(h![0]).toBe(169);
+    expect(h![1]).toBeNaN();
+    // One place comes back as an object, not a list.
+    vi.stubGlobal('fetch', okFetch({ elevation: 12 }));
+    expect(await archiveHeights([here])).toEqual([12]);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+    expect(await archiveHeights([here])).toBeNull();
+  });
+});
+
+describe('nearestInHeight', () => {
+  const pts = [{ lat: 1, lon: 1 }, { lat: 2, lon: 2 }, { lat: 3, lon: 3 }];
+  it('picks the smallest height difference, the earlier on a tie, and skips unknown heights', () => {
+    expect(nearestInHeight(pts, [300, 120, 140], 100)).toBe(pts[1]);
+    expect(nearestInHeight(pts, [80, 120, 140], 100)).toBe(pts[0]);
+    expect(nearestInHeight(pts, [NaN, 500, 90], 100)).toBe(pts[2]);
+  });
+  it('keeps the first when the heights are not known', () => {
+    expect(nearestInHeight(pts, null, 100)).toBe(pts[0]);
+    expect(nearestInHeight(pts, [300, 120, 140], NaN)).toBe(pts[0]);
+    expect(nearestInHeight(pts, [NaN, NaN, NaN], 100)).toBe(pts[0]);
+    expect(nearestInHeight([], [], 100)).toBeNull();
+  });
+});
+
+describe('heightGap and its words', () => {
+  const at = (elevation: number) => ({ ...climateYear(synthetic(), false), elevation });
+  const nf = (n: number) => String(n);
+
+  it('is said from 50 m up or down, rounded to 10 m; never for less or when a height is unknown', () => {
+    expect(heightGap(at(20), at(140))).toBe(120);
+    expect(heightGap(at(200), at(140))).toBe(-60);
+    expect(heightGap(at(100), at(150))).toBe(50);
+    expect(heightGap(at(100), at(149))).toBeNull();
+    expect(heightGap(at(NaN), at(500))).toBeNull();
+    expect(heightGap(at(500), at(NaN))).toBeNull();
+  });
+
+  it('puts the height into the water comparison, higher or lower, without dropping the comparison', () => {
+    expect(ukSeasons.heightPart(120, nf)).toBe('та точка на 120 м вище — частина різниці від висоти');
+    expect(ukSeasons.heightPart(-60, nf)).toBe('та точка на 60 м нижче — частина різниці від висоти');
+    expect(enSeasons.heightPart(120, nf)).toBe('that point is 120 m higher — part of the difference comes from height');
+    expect(enSeasons.heightPart(-60, nf)).toBe('that point is 60 m lower — part of the difference comes from height');
+    const line = ukSeasons.vsWater('море', '50', 'вночі на 2° тепліше', ukSeasons.heightPart(120, nf));
+    expect(line).toBe('Біля води (море) порівняно з місцем за 50 км від середини ділянки, далі від води: вночі на 2° тепліше; та точка на 120 м вище — частина різниці від висоти');
+    expect(enSeasons.vsWater('the sea', '50', '2° warmer by night', null)).toBe('Near the sea, compared with a place 50 km from the middle of the area, away from the water: 2° warmer by night');
   });
 });
 

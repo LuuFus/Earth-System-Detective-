@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byYear, causeFromLand, dedupeEffis, effisResult, firmsEvents, isSmall, mergeFires, parseEffis, pickCause, spanFromHits, type AreaFire, type FireDay, type FireLand } from './areaFires';
+import { byYear, causeFromLand, dedupeEffis, effisResult, firmsEvents, isSmall, mergeFires, parseEffis, pickCause, seesFire, spanFromHits, type AreaFire, type FireDay, type FireLand } from './areaFires';
 
 import type { Explanation } from './fireCause';
 
@@ -122,6 +122,81 @@ describe('firmsEvents', () => {
   it('keeps fires far apart on the same day apart', () => {
     const events = firmsEvents([{ date: '2024-08-01', pts: [pt(50, 30), pt(50.5, 30)] }]);
     expect(events).toHaveLength(2);
+  });
+
+  /** A fixed pseudo-random sequence (mulberry32), so the scattered fires are the same on every run. */
+  const seeded = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const spanDays = (f: AreaFire) => (Date.parse(f.end) - Date.parse(f.start)) / 86_400_000 + 1;
+
+  it('does not chain fires seen on most weeks into one fire lasting months', () => {
+    // The review's case: 2 detections a week, scattered over an 11 × 11 km box near Kherson, for 40 weeks.
+    const rnd = seeded(20251203);
+    const s = 46.6;
+    const w = 32.6;
+    const dLat = 11 / 111.32;
+    const dLon = 11 / (111.32 * Math.cos((46.65 * Math.PI) / 180));
+    const days: FireDay[] = Array.from({ length: 40 }, (_, i) => ({
+      date: new Date(Date.UTC(2025, 2, 5) + i * 7 * 86_400_000).toISOString().slice(0, 10),
+      pts: [pt(s + rnd() * dLat, w + rnd() * dLon), pt(s + rnd() * dLat, w + rnd() * dLon)],
+    }));
+    const events = firmsEvents(days);
+    expect(events.reduce((n, e) => n + e.detections, 0)).toBe(80);
+    expect(Math.max(...events.map(spanDays))).toBeLessThanOrEqual(21);
+    // 40 weeks cannot fit in fewer than 14 events of at most three sample weeks each.
+    expect(events.length).toBeGreaterThanOrEqual(14);
+    for (const e of events) expect(e.points).toHaveLength(e.detections);
+  });
+
+  it('ends an event after 21 days even when the same spot burns every week', () => {
+    const days: FireDay[] = Array.from({ length: 6 }, (_, i) => ({ date: new Date(Date.UTC(2024, 6, 1) + i * 7 * 86_400_000).toISOString().slice(0, 10), pts: [pt(50, 30)] }));
+    const events = firmsEvents(days);
+    expect(events.map((e) => [e.start, e.end])).toEqual([
+      ['2024-07-01', '2024-07-15'],
+      ['2024-07-22', '2024-08-05'],
+    ]);
+  });
+
+  it('compares a new day only with the latest day of an event, not with every point it ever had', () => {
+    // A at the start; B 4 km north of A a week later; then C 4.5 km north of B (8.5 km from A) joins,
+    // while D, 4 km south of A but 8 km from B, starts its own event.
+    const north = (km: number) => pt(50 + km / 111.32, 30);
+    const events = firmsEvents([
+      { date: '2024-08-01', pts: [north(0)] },
+      { date: '2024-08-08', pts: [north(4)] },
+      { date: '2024-08-15', pts: [north(8.5), north(-4)] },
+    ]);
+    expect(events).toHaveLength(2);
+    const chain = events.find((e) => e.start === '2024-08-01')!;
+    expect(chain.firmsDays).toEqual(['2024-08-01', '2024-08-08', '2024-08-15']);
+    expect(chain.detections).toBe(3);
+    expect(events.find((e) => e.start === '2024-08-15')!.detections).toBe(1);
+  });
+
+  it('gives the same events whatever the order of a day’s points', () => {
+    const a = pt(50, 30);
+    const b = pt(50.03, 30);
+    const c = pt(50.2, 30);
+    const one = firmsEvents([{ date: '2024-08-01', pts: [a, b, c] }, { date: '2024-08-08', pts: [pt(50.01, 30)] }]);
+    const two = firmsEvents([{ date: '2024-08-01', pts: [c, b, a] }, { date: '2024-08-08', pts: [pt(50.01, 30)] }]);
+    const key = (e: AreaFire[]) => e.map((f) => `${f.id}:${f.detections}:${f.firmsDays.join(',')}`).sort();
+    expect(key(one)).toEqual(key(two));
+    expect(one).toHaveLength(2);
+  });
+});
+
+describe('seesFire', () => {
+  it('takes a detection within 1 km of any place FIRMS saw the event, not only of its middle', () => {
+    // Two places 4 km apart: the middle is 2 km from each, so a detection beside one place is 2 km from the middle.
+    const event = fire({ lat: 50.018, lon: 30, points: [{ lat: 50, lon: 30 }, { lat: 50.036, lon: 30 }] });
+    expect(seesFire(event, { lat: 50.003, lon: 30 })).toBe(true);
+    expect(seesFire(event, { lat: 50.018, lon: 30.05 })).toBe(false);
+    // Without places, the middle stands for them.
+    expect(seesFire(fire({ lat: 50, lon: 30 }), { lat: 50.005, lon: 30 })).toBe(true);
   });
 });
 

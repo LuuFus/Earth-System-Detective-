@@ -421,8 +421,10 @@ type SeasonsText = {
   /** One part of a comparison: temperature in `when`, or rain; null when it cannot be told. */
   tempPart: (when: 'day' | 'night', diff: number, nf: N) => string | null;
   rainPart: (percent: number, nf: N) => string | null;
-  /** The parts (already joined with commas) as one sentence. */
-  vsWater: (water: string, km: string, parts: string) => string;
+  /** The parts (already joined with commas) as one sentence; `km` is from the middle of the area, `height` the height note or null. */
+  vsWater: (water: string, km: string, parts: string, height: string | null) => string;
+  /** The far place is `diff` m higher (minus: lower) than the area: part of the difference comes from that. */
+  heightPart: (diff: number, nf: N) => string;
   vsCity: (city: string, parts: string) => string;
   /** The wettest and driest month, as "Most rain in June (11 days), driest in August". */
   extremes: (wet: { month: number; days: number; mm: number } | null, dry: { month: number } | null, nf: N) => string | null;
@@ -450,7 +452,7 @@ const ukDays = (n: number) => {
 };
 const enDays = (n: number) => (Math.round(n) === 1 ? 'day' : 'days');
 
-const ukSeasons: SeasonsText = {
+export const ukSeasons: SeasonsText = {
   names: { winter: 'Зима', spring: 'Весна', summer: 'Літо', autumn: 'Осінь' },
   temp: (day, night, nf) => {
     const parts = [Number.isFinite(day) ? `вдень ~${nf(day)} °C` : '', Number.isFinite(night) ? `вночі ~${nf(night)} °C` : ''].filter(Boolean);
@@ -472,7 +474,8 @@ const ukSeasons: SeasonsText = {
     if (Math.abs(percent) < 10) return 'опадів так само';
     return `на ${nf(Math.round(Math.abs(percent) / 5) * 5)}% ${percent > 0 ? 'більше' : 'менше'} опадів`;
   },
-  vsWater: (water, km, parts) => `Біля води (${water}) порівняно з місцем за ${km} км від неї: ${parts}`,
+  vsWater: (water, km, parts, height) => `Біля води (${water}) порівняно з місцем за ${km} км від середини ділянки, далі від води: ${parts}${height ? `; ${height}` : ''}`,
+  heightPart: (diff, nf) => `та точка на ${nf(Math.abs(diff))} м ${diff > 0 ? 'вище' : 'нижче'} — частина різниці від висоти`,
   vsCity: (city, parts) => `Порівняно з містом ${city}: ${parts}`,
   extremes: (wet, dry, nf) => {
     const a = wet ? `Найбільше дощів — у ${ukMonthsOf[wet.month]} (${Number.isFinite(wet.days) ? `${nf(wet.days)} ${ukDays(wet.days)}` : `${nf(wet.mm)} мм`})` : '';
@@ -495,7 +498,7 @@ const ukSeasons: SeasonsText = {
   source: 'ERA5 (Open-Meteo), 2021–2025',
 };
 
-const enSeasons: SeasonsText = {
+export const enSeasons: SeasonsText = {
   names: { winter: 'Winter', spring: 'Spring', summer: 'Summer', autumn: 'Autumn' },
   temp: (day, night, nf) => {
     const parts = [Number.isFinite(day) ? `day ~${nf(day)} °C` : '', Number.isFinite(night) ? `night ~${nf(night)} °C` : ''].filter(Boolean);
@@ -516,7 +519,8 @@ const enSeasons: SeasonsText = {
     if (Math.abs(percent) < 10) return 'about the same rain';
     return `${nf(Math.round(Math.abs(percent) / 5) * 5)}% ${percent > 0 ? 'more' : 'less'} rain`;
   },
-  vsWater: (water, km, parts) => `Near ${water}, compared with ${km} km away from it: ${parts}`,
+  vsWater: (water, km, parts, height) => `Near ${water}, compared with a place ${km} km from the middle of the area, away from the water: ${parts}${height ? `; ${height}` : ''}`,
+  heightPart: (diff, nf) => `that point is ${nf(Math.abs(diff))} m ${diff > 0 ? 'higher' : 'lower'} — part of the difference comes from height`,
   vsCity: (city, parts) => `Compared with ${city}: ${parts}`,
   extremes: (wet, dry, nf) => {
     const a = wet ? `Most rain in ${enMonthsFull[wet.month]} (${Number.isFinite(wet.days) ? `${nf(wet.days)} ${enDays(wet.days)}` : `${nf(wet.mm)} mm`})` : '';
@@ -641,9 +645,12 @@ const uk = {
   fires: {
     title: 'Кожна пожежа',
     effisDown: 'EFFIS зараз не відповідає — показано лише пожежі з NASA FIRMS.',
+    firmsDown: 'NASA FIRMS зараз не відповідає, тому малі пожежі не перевірено — показано лише великі згарища EFFIS.',
+    bothDown: 'Пожежі перевірити не вдалося: ні EFFIS, ні NASA FIRMS зараз не відповідають.',
     effisMissing: 'Частину даних EFFIS (свіжі/архівні) не вдалося завантажити — список може бути неповним.',
     effisTruncated: 'Показано не всі згарища EFFIS (забагато для однієї ділянки) — виділіть меншу ділянку.',
     none: 'У доступних даних пожеж на цій ділянці не знайдено.',
+    nonePartial: 'У даних, які вдалося отримати, пожеж на цій ділянці немає, але частину джерел перевірити не вдалося (див. вище).',
     note: 'Великі згарища — EFFIS (Copernicus, за знімками MODIS). Пожежі без контуру — NASA FIRMS (VIIRS, раз на тиждень), тому їхні дати приблизні.',
     detected: (d: string) => `Виявлено ${d}`,
     mapped: (d: string) => `нанесено на карту ${d}`,
@@ -651,7 +658,7 @@ const uk = {
     areaUnknown: 'площа невідома',
     ha: (n: string) => `${n} га`,
     landOther: 'інші землі',
-    near: 'Поруч:',
+    near: (name: string, km: string, dir: string) => `Поруч: ${name} — ${km} км на ${dir} від пожежі`,
     lasted: (days: string, range: string) => `Горіло: ${days}, ${range} (бачив супутник VIIRS)`,
     atLeast: (s: string) => `щонайменше ${s}`,
     unread: (s: string) => `(${s} не вдалося перевірити)`,
@@ -695,14 +702,20 @@ const uk = {
   placesNoteMoved: 'Серед населених пунктів, знайдених навколо ділянки (до ~40 км).',
   powerFromPin: (km: string) => `Найближча лінія електропередачі — ${km} км від шпильки.`,
   routeLoading: 'Шукаємо дорогу до найближчого населеного пункту…',
-  routeBy: (from: string, name: string, km: string, minutes: number, walkM: number) => `${from} дорогою до ${name} — ${km} км, ${minutes < 1 ? '<1' : `~${minutes}`} хв автом${walkM >= 20 ? ` (від точки до дороги ${walkM} м пішки)` : ''}.`,
-  routeStraight: (from: string, name: string, km: string) => `${from} до ${name} навпростець ${km} км — маршрут дорогою не знайдено.`,
+  /** `walk`: the way on foot from the point to the road, with its unit; null when it is too short to say. */
+  routeBy: (from: string, name: string, km: string, minutes: number, walk: string | null) => `${from} дорогою до ${name} — ${km} км, ${minutes < 1 ? '<1' : `~${minutes}`} хв автомобілем${walk ? ` (від точки до дороги ${walk} пішки)` : ''}.`,
+  /** `why`: a routing service answered that there is no road route, or none of them answered. */
+  routeStraight: (from: string, name: string, km: string, why: 'noRoute' | 'noAnswer') =>
+    `${from} до ${name} навпростець ${km} км — ${why === 'noRoute' ? 'маршрут дорогою не знайдено' : 'сервіси маршрутів (OSRM, Valhalla) не відповіли, тому дорогу перевірити не вдалося'}.`,
   fromWho: (moved: boolean): string => (moved ? 'Від шпильки' : 'Від середини ділянки'),
   atPin: (moved: boolean): string => (moved ? 'Шпилька' : 'Середина ділянки'),
+  /** The same point after "навколо", "від". */
+  ofPin: (moved: boolean): string => (moved ? 'шпильки' : 'середини ділянки'),
   outlineLoading: 'Перевіряємо межі населеного пункту…',
   outlineIn: (who: string, name: string) => `${who} в межах: ${name}.`,
-  outlineNearby: (who: string, name: string, km: string, dir: string) => `${who} поза межами населених пунктів; найближчий — ${name}, ${km} км на ${dir} (обведено на знімку).`,
-  outlineOutside: (who: string) => `${who} за межами населених пунктів (за картою OpenStreetMap).`,
+  outlineNearby: (of: string, name: string, km: string, dir: string) =>
+    `Меж населеного пункту навколо ${of} на карті OpenStreetMap не знайдено; найближчий населений пункт — ${name}, ${km} км на ${dir} від ${of} (обведено на знімку).`,
+  outlineNone: (of: string) => `Меж населеного пункту навколо ${of} на карті OpenStreetMap не знайдено.`,
   outlineFailed: 'Межі населених пунктів перевірити не вдалося.',
   pinLabel: 'Шпилька: перетягніть її на свою точку',
   pinReset: 'Повернути в центр',
@@ -726,6 +739,7 @@ const uk = {
     ground: (range: string) => `Ділянка: ${range} м`,
     river: (m: string) => `Річка, ${m} м`,
     riverUnknown: 'Рівень річки невідомий, тому її на малюнку немає.',
+    noRiver: (km: string) => `Річок ближче ${km} км від меж ділянки немає, тому річки на малюнку немає.`,
     riverPending: 'Рівень річки ще завантажується.',
     range: (a: string, b: string, below: boolean) => (below ? `від ${a} до ${b}` : `${a}–${b}`),
     band: (m: string) => `+${m} м`,
@@ -750,10 +764,12 @@ const uk = {
     `${name} (ERA5, 2021–2025): ${[day && `удень ${day} °C`, night && `вночі ${night} °C`, rain && `дощу ${rain} мм`, rainy && `дощових днів ${rainy}`].filter(Boolean).join(', ')}.`,
   factsFire: (start: string, end: string, ha: string | null) => `${start === end ? start : `${start} — ${end}`}${ha ? `, ${ha} га` : ', площа невідома'}`,
   factsFires: 'Пожежі ділянки (дати й площі; причину не вказано)',
-  factsRoute: (from: string, km: string, minutes: number, name: string) => `${from} дорогою до ${name}: ${km} км, ~${minutes} хв автом.`,
-  factsOutline: (name: string) => `Межі населеного пункту: ${name}.`,
+  factsRoute: (from: string, km: string, minutes: number, name: string) => `${from} дорогою до ${name}: ${km} км, ${minutes < 1 ? '<1' : `~${minutes}`} хв автомобілем.`,
+  /** `who`: the middle of the area or the pin (atPin). */
+  factsOutline: (who: string, name: string, inside: boolean) =>
+    inside ? `${who} в межах населеного пункту ${name} (межа з OpenStreetMap).` : `${who} не в межах жодного населеного пункту, знайденого на карті OpenStreetMap; на знімку обведено найближчий: ${name}.`,
   method:
-    'Як це зроблено: висоти — сітка 9 × 9 точок, а картинка висоти й повзунок води — плитки рельєфу AWS Terrain Tiles; ґрунт — середнє клітинок по 5 км; клімат — точка в центрі ділянки, а пори року — щоденна погода ERA5 за 2021–2025 роки (Open-Meteo); пожежі — вигорілі площі EFFIS (Copernicus) і один день на тиждень за два роки (супутник NOAA-20); населені пункти, річки, дамби й дороги — OpenStreetMap у межах 35 км, дорога до населеного пункту — OSRM або Valhalla; ризик прориву дамби — грубе порівняння висот, не гідрологічна модель.',
+    'Як це зроблено: висоти — сітка 9 × 9 точок, вони й рівень річки на картинці висоти — Copernicus DEM (через Open-Meteo), а повзунок води — плитки рельєфу AWS Terrain Tiles; ґрунт — середнє клітинок по 5 км; клімат — точка в центрі ділянки, а пори року — щоденна погода ERA5 за 2021–2025 роки (Open-Meteo); пожежі — вигорілі площі EFFIS (Copernicus) і один день на тиждень за два роки (супутник NOAA-20); населені пункти, річки, дамби й дороги — OpenStreetMap у межах 35 км, дорога до населеного пункту — OSRM або Valhalla; ризик прориву дамби — грубе порівняння висот, не гідрологічна модель.',
   askTitle: 'Спитати про ділянку (ШІ)',
   askNote: 'Поставте будь-яке запитання — відповість Google Gemini, спираючись лише на дані цього звіту. ШІ може помилятися: важливе перевіряйте.',
   keyLabel: 'Ваш ключ Gemini API',
@@ -868,9 +884,12 @@ const enWords: Words = {
   fires: {
     title: 'Each fire',
     effisDown: 'EFFIS is not answering now — only the fires from NASA FIRMS are shown.',
+    firmsDown: 'NASA FIRMS is not answering now, so small fires were not checked — only the big EFFIS burnt areas are shown.',
+    bothDown: 'Fires could not be checked: neither EFFIS nor NASA FIRMS is answering now.',
     effisMissing: 'Part of the EFFIS data (recent or archive) could not be loaded — the list may be incomplete.',
     effisTruncated: 'Not all EFFIS burnt areas are shown (too many for one area) — select a smaller area.',
     none: 'No fires were found in the available data for this area.',
+    nonePartial: 'No fires in the data that could be read for this area, but part of the sources could not be checked (see above).',
     note: 'Big burnt areas come from EFFIS (Copernicus, from MODIS images). Fires without an outline come from NASA FIRMS (VIIRS, one day a week), so their dates are approximate.',
     detected: (d) => `Detected ${d}`,
     mapped: (d) => `mapped ${d}`,
@@ -878,7 +897,7 @@ const enWords: Words = {
     areaUnknown: 'area unknown',
     ha: (n) => `${n} ha`,
     landOther: 'other land',
-    near: 'Nearby:',
+    near: (name, km, dir) => `Nearby: ${name} — ${km} km ${dir} from the fire`,
     lasted: (days, range) => `Burned for ${days}, ${range} (seen by the VIIRS satellite)`,
     atLeast: (s) => `at least ${s}`,
     unread: (s) => `(${s} could not be checked)`,
@@ -922,14 +941,16 @@ const enWords: Words = {
   placesNoteMoved: 'Among the settlements found around the area (up to ~40 km).',
   powerFromPin: (km) => `The nearest power line is ${km} km from the pin.`,
   routeLoading: 'Looking for the road to the nearest settlement…',
-  routeBy: (from, name, km, minutes, walkM) => `${from} by road to ${name} is ${km} km, ${minutes < 1 ? 'under 1' : `about ${minutes}`} min by car${walkM >= 20 ? ` (${walkM} m on foot from the point to the road)` : ''}.`,
-  routeStraight: (from, name, km) => `${from} to ${name} in a straight line is ${km} km: no road route was found.`,
+  routeBy: (from, name, km, minutes, walk) => `${from} by road to ${name} is ${km} km, ${minutes < 1 ? 'under 1' : `about ${minutes}`} min by car${walk ? ` (${walk} on foot from the point to the road)` : ''}.`,
+  routeStraight: (from, name, km, why) =>
+    `${from} to ${name} in a straight line is ${km} km: ${why === 'noRoute' ? 'no road route was found' : 'the routing services (OSRM, Valhalla) did not answer, so the road could not be checked'}.`,
   fromWho: (moved) => (moved ? 'From the pin' : 'From the middle of the area'),
   atPin: (moved) => (moved ? 'The pin' : 'The middle of the area'),
+  ofPin: (moved) => (moved ? 'the pin' : 'the middle of the area'),
   outlineLoading: 'Checking the settlement borders…',
   outlineIn: (who, name) => `${who} is within: ${name}.`,
-  outlineNearby: (who, name, km, dir) => `${who} is outside settlements; the nearest is ${name}, ${km} km ${dir} (outlined on the picture).`,
-  outlineOutside: (who) => `${who} is outside settlements (by the OpenStreetMap map).`,
+  outlineNearby: (of, name, km, dir) => `No settlement border was found around ${of} on the OpenStreetMap map; the nearest settlement is ${name}, ${km} km ${dir} of ${of} (outlined on the picture).`,
+  outlineNone: (of) => `No settlement border was found around ${of} on the OpenStreetMap map.`,
   outlineFailed: 'The settlement borders could not be checked.',
   pinLabel: 'Pin: drag it to your own spot',
   pinReset: 'Back to the middle',
@@ -953,6 +974,7 @@ const enWords: Words = {
     ground: (range) => `The area: ${range} m`,
     river: (m) => `River, ${m} m`,
     riverUnknown: 'The river’s level is unknown, so it is not drawn.',
+    noRiver: (km) => `No river within ${km} km of the area's edges, so none is drawn.`,
     riverPending: 'The river level is still loading.',
     range: (a, b, below) => (below ? `from ${a} to ${b}` : `${a}–${b}`),
     band: (m) => `+${m} m`,
@@ -975,10 +997,11 @@ const enWords: Words = {
     `${name} (ERA5, 2021–2025): ${[day && `day ${day} °C`, night && `night ${night} °C`, rain && `rain ${rain} mm`, rainy && `rainy days ${rainy}`].filter(Boolean).join(', ')}.`,
   factsFire: (start, end, ha) => `${start === end ? start : `${start} to ${end}`}${ha ? `, ${ha} ha` : ', area unknown'}`,
   factsFires: 'Fires of the area (dates and areas; no cause given)',
-  factsRoute: (from, km, minutes, name) => `${from} by road to ${name}: ${km} km, about ${minutes} min by car.`,
-  factsOutline: (name) => `Settlement outline: ${name}.`,
+  factsRoute: (from, km, minutes, name) => `${from} by road to ${name}: ${km} km, ${minutes < 1 ? 'under 1' : `about ${minutes}`} min by car.`,
+  factsOutline: (who, name, inside) =>
+    inside ? `${who} is within the settlement ${name} (its border from OpenStreetMap).` : `${who} is not within any settlement border found on the OpenStreetMap map; the nearest, ${name}, is outlined on the picture.`,
   method:
-    'How it is done: heights on a 9 × 9 grid, and the height picture and the water slider use AWS Terrain Tiles; soil as the mean of 5 km cells; climate at the middle of the area, and the seasons from ERA5 daily weather for 2021–2025 (Open-Meteo); fires from EFFIS burnt areas (Copernicus) and one day a week for two years (the NOAA-20 satellite); settlements, rivers, dams and roads from OpenStreetMap within 35 km, the road to a settlement from OSRM or Valhalla; the dam-break risk is a rough comparison of heights, not a hydrological model.',
+    'How it is done: heights on a 9 × 9 grid, and with the river’s level the height picture, from Copernicus DEM (through Open-Meteo), and the water slider from AWS Terrain Tiles; soil as the mean of 5 km cells; climate at the middle of the area, and the seasons from ERA5 daily weather for 2021–2025 (Open-Meteo); fires from EFFIS burnt areas (Copernicus) and one day a week for two years (the NOAA-20 satellite); settlements, rivers, dams and roads from OpenStreetMap within 35 km, the road to a settlement from OSRM or Valhalla; the dam-break risk is a rough comparison of heights, not a hydrological model.',
   askTitle: 'Ask about the area (AI)',
   askNote: 'Ask anything — Google Gemini answers from this report’s data only. AI can be wrong: check what matters.',
   keyLabel: 'Your Gemini API key',

@@ -13,8 +13,11 @@ import { countryExact } from './geo';
 export const SEASON_FROM = '2021-01-01';
 export const SEASON_TO = '2025-12-31';
 
-/** One value a day, NaN where the archive had none. */
-export type Daily = { time: string[]; tmax: number[]; tmin: number[]; precip: number[]; snow: number[] };
+/**
+ * One value a day, NaN where the archive had none; `elevation` is the height (m) the archive worked the
+ * weather out for (Copernicus DEM at the point), NaN when it gave none.
+ */
+export type Daily = { time: string[]; tmax: number[]; tmin: number[]; precip: number[]; snow: number[]; elevation: number };
 
 export type SeasonId = 'winter' | 'spring' | 'summer' | 'autumn';
 const SEASONS: SeasonId[] = ['winter', 'spring', 'summer', 'autumn'];
@@ -42,6 +45,8 @@ export type ClimateYear = {
   lastFrost: string | null;
   firstFrost: string | null;
   years: number;
+  /** The height (m) the seasons are for, as the archive gave it; NaN when unknown. */
+  elevation: number;
 };
 
 const RAINY = 1; // mm: a day with this much rain or more is rainy
@@ -69,6 +74,8 @@ const dailyUrl = (p: LatLon) =>
 const numbers = (v: unknown, n: number): number[] | null =>
   Array.isArray(v) && v.length === n ? v.map((x) => (typeof x === 'number' && Number.isFinite(x) ? x : NaN)) : null;
 
+const height = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : NaN);
+
 /** The archive's answer as arrays; null when it is not the shape we expect. A null value becomes NaN. */
 export const parseDaily = (json: unknown): Daily | null => {
   const d = (json as { daily?: Record<string, unknown> } | null)?.daily;
@@ -79,7 +86,7 @@ export const parseDaily = (json: unknown): Daily | null => {
   const precip = numbers(d.precipitation_sum, n);
   const snow = numbers(d.snowfall_sum, n);
   if (!tmax || !tmin || !precip || !snow) return null;
-  return { time: d.time.map(String), tmax, tmin, precip, snow };
+  return { time: d.time.map(String), tmax, tmin, precip, snow, elevation: height((json as { elevation?: unknown }).elevation) };
 };
 
 export async function dailyAt(p: LatLon): Promise<Daily | null> {
@@ -206,6 +213,7 @@ export const climateYear = (d: Daily, southern: boolean): ClimateYear => {
     lastFrost: frostDate(days, southern ? secondHalf : firstHalf, 'last'),
     firstFrost: frostDate(days, southern ? firstHalf : secondHalf, 'first'),
     years: years.length,
+    elevation: d.elevation,
   };
 };
 
@@ -227,6 +235,7 @@ export const fromPower = (c: Climate, southern = false): ClimateYear => {
     lastFrost: null,
     firstFrost: null,
     years: 0,
+    elevation: NaN,
   };
 };
 
@@ -287,11 +296,59 @@ export async function seaByProbe(c: LatLon, isLand: (p: LatLon) => Promise<boole
   return { name: '', at: along(c, (Math.atan2(x, y) * 180) / Math.PI, 10), kind: 'sea' };
 }
 
-/** The first of the points away from the water that is on land (exactly inside a country, so a gulf does not count); null when none is. */
-export async function farPoint(c: LatLon, water: LatLon): Promise<LatLon | null> {
-  for (const p of awayFromWater(c, water)) if (await countryExact(p.lat, p.lon)) return p;
-  return null;
+/**
+ * The archive's height (m) of each point, from one short request (one day of one value: only its
+ * `elevation` is read, the height the seasons of that point are worked out for); NaN where it gave
+ * none, null when it did not answer.
+ */
+export async function archiveHeights(points: LatLon[]): Promise<number[] | null> {
+  const lat = points.map((p) => p.lat.toFixed(3)).join(',');
+  const lon = points.map((p) => p.lon.toFixed(3)).join(',');
+  try {
+    const r = await fetch(`https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${SEASON_TO}&end_date=${SEASON_TO}&daily=temperature_2m_max&timezone=auto`);
+    if (!r.ok) return null;
+    const json: unknown = await r.json();
+    // One place comes back as one answer, several as a list in the order asked.
+    const list = Array.isArray(json) ? json : [json];
+    return list.length === points.length ? list.map((x) => height((x as { elevation?: unknown } | null)?.elevation)) : null;
+  } catch {
+    return null;
+  }
 }
+
+/** Of the candidates (best first), the one whose height is nearest `here`; the first when the heights are not known (a tie keeps the earlier). */
+export const nearestInHeight = (candidates: LatLon[], heights: number[] | null, here: number): LatLon | null => {
+  if (!candidates.length) return null;
+  if (!heights || !Number.isFinite(here)) return candidates[0];
+  let best = -1;
+  heights.forEach((h, i) => {
+    if (i < candidates.length && Number.isFinite(h) && (best < 0 || Math.abs(h - here) < Math.abs(heights[best] - here))) best = i;
+  });
+  return candidates[Math.max(best, 0)];
+};
+
+/**
+ * The place away from the water to compare the area with: of the points `awayFromWater` gives that are
+ * on land (exactly inside a country, so a gulf does not count), the one whose height is nearest the
+ * area's (so a point up a mountain does not pass its cold off as the water's doing); the first on land
+ * when the heights could not be read. Null when none is on land.
+ */
+export async function farPoint(c: LatLon, water: LatLon): Promise<LatLon | null> {
+  const land: LatLon[] = [];
+  for (const p of awayFromWater(c, water)) if (await countryExact(p.lat, p.lon)) land.push(p);
+  if (land.length < 2) return land[0] ?? null;
+  const h = await archiveHeights([c, ...land]);
+  return nearestInHeight(land, h && h.slice(1), h ? h[0] : NaN);
+}
+
+/** A height difference this big (m) or more is said with the water comparison: part of the difference comes from it. */
+export const HEIGHT_NOTE_M = 50;
+
+/** How much higher the far place is than the area (m, minus: lower), rounded to 10 m, when it is 50 m or more; null when less or unknown. */
+export const heightGap = (area: ClimateYear, far: ClimateYear): number | null => {
+  const d = far.elevation - area.elevation;
+  return Number.isFinite(d) && Math.abs(d) >= HEIGHT_NOTE_M ? Math.round(d / 10) * 10 : null;
+};
 
 /**
  * Kyiv's seasons, to compare any plot with a city everyone knows.
@@ -324,6 +381,7 @@ export const KYIV_CLIMATE: ClimateYear = {
   lastFrost: '04-05',
   firstFrost: '11-05',
   years: 5,
+  elevation: 169,
 };
 
 const CACHE = 'esd-climate:';
@@ -337,6 +395,8 @@ const revive = (c: ClimateYear): ClimateYear => {
     ...c,
     seasons: Object.fromEntries(SEASONS.map((s) => [s, stats(c.seasons[s])])) as Record<SeasonId, SeasonStats>,
     months: c.months.map((m) => ({ rain: num(m.rain), rainyDays: num(m.rainyDays), day: num(m.day), night: num(m.night) })),
+    // Kept before the height was: then it is unknown.
+    elevation: num(c.elevation ?? null),
   };
 };
 

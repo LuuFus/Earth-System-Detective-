@@ -66,8 +66,9 @@ export function ScaleBar({ value, min, max, stops }: { value: number; min: numbe
 /**
  * `seasons`: the area's own ERA5 seasons that the climate section reads (undefined while they load,
  * null when they could not be read), for comparing the temperature with Kyiv's like with like.
+ * `noRiverKm`: set when no river was found near the area, how far from its edges was searched.
  */
-export function Explain({ id, facts, wrb, nf, seasons }: { id: StatId; facts: Partial<AreaFacts>; wrb: SoilTypeAnswer; nf: N; seasons?: ClimateYear | null }) {
+export function Explain({ id, facts, wrb, nf, seasons, noRiverKm = null }: { id: StatId; facts: Partial<AreaFacts>; wrb: SoilTypeAnswer; nf: N; seasons?: ClimateYear | null; noRiverKm?: string | null }) {
   const x = useExplainText();
   const t = useAreaText();
   const { lang } = useI18n();
@@ -95,7 +96,7 @@ export function Explain({ id, facts, wrb, nf, seasons }: { id: StatId; facts: Pa
         x.height.title,
         <>
           <p>{x.height.text}</p>
-          {r ? <HeightPicture min={r.min} max={r.max} river={facts.heights?.river ?? null} riverPending={facts.heights === undefined} /> : gap('relief')}
+          {r ? <HeightPicture min={r.min} max={r.max} river={facts.heights?.river ?? null} riverPending={facts.heights === undefined} noRiverKm={noRiverKm} /> : gap('relief')}
         </>,
       );
     }

@@ -37,6 +37,8 @@ export type AreaFire = {
   /** The FIRMS sample days that saw this fire, and how many detections they held. */
   firmsDays: string[];
   detections: number;
+  /** Where FIRMS saw it on those days (FIRMS events only): how long it burnt is checked around these. */
+  points?: LatLon[];
   /** How long it burnt by daily FIRMS (set once `burnSpan` has been asked). */
   span?: BurnSpan | null;
 };
@@ -203,38 +205,98 @@ export async function effisFires(box: Box): Promise<EffisResult | null> {
 
 // ---------- FIRMS events ----------
 
-/** Detections of the sample days grouped into events: near in space (km) and in time (gap days). */
-export function firmsEvents(days: FireDay[], gapDays = 8, km = 5): AreaFire[] {
-  type Group = { pts: { lat: number; lon: number }[]; dates: Set<string>; last: string };
-  const groups: Group[] = [];
-  for (const day of [...days].sort((a, z) => a.date.localeCompare(z.date))) {
-    for (const p of day.pts) {
-      const near = groups.find((g) => time(day.date) - time(g.last) <= gapDays * DAY && g.pts.some((q) => distanceKm(q.lat, q.lon, p.lat, p.lon) <= km));
-      if (near) {
-        near.pts.push(p);
-        near.dates.add(day.date);
-        near.last = day.date;
-      } else groups.push({ pts: [p], dates: new Set([day.date]), last: day.date });
+/** A FIRMS event spans at most this many days, its first and last day included; a later detection starts a new one. */
+export const MAX_EVENT_DAYS = 21;
+
+const nearestKm = (a: LatLon[], b: LatLon[]) => {
+  let best = Infinity;
+  for (const p of a) for (const q of b) best = Math.min(best, distanceKm(p.lat, p.lon, q.lat, q.lon));
+  return best;
+};
+
+/** One day's detections in clusters: each within `km` of another of its cluster (the same for any order of the points). */
+function dayClusters(pts: LatLon[], km: number): LatLon[][] {
+  const parent = pts.map((_, i) => i);
+  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+  for (let i = 0; i < pts.length; i++)
+    for (let j = i + 1; j < pts.length; j++) if (distanceKm(pts[i].lat, pts[i].lon, pts[j].lat, pts[j].lon) <= km) parent[root(j)] = root(i);
+  const out = new Map<number, LatLon[]>();
+  pts.forEach((p, i) => out.set(root(i), [...(out.get(root(i)) ?? []), p]));
+  return [...out.values()];
+}
+
+/**
+ * Detections of the sample days grouped into events. A day's detections first make clusters (each
+ * within `km` of another); a cluster joins the event that is still open (its latest sample day at
+ * most `gapDays` before, its first day at most `maxDays` days back, both days counted) and whose
+ * detections of that latest day lie within `km`, the nearest such event if several do; else it starts
+ * an event. Only the latest day is compared, so fires on most weeks of a season stay separate events
+ * instead of one chain that grows for months, and finished events are not looked at again.
+ */
+export function firmsEvents(days: FireDay[], gapDays = 8, km = 5, maxDays = MAX_EVENT_DAYS): AreaFire[] {
+  type Group = { start: string; last: string; lastPts: LatLon[]; pts: LatLon[]; dates: string[] };
+  const done: Group[] = [];
+  let open: Group[] = [];
+  // Days given twice (the same date) are read as one.
+  const byDate = new Map<string, LatLon[]>();
+  for (const d of days) byDate.set(d.date, [...(byDate.get(d.date) ?? []), ...d.pts.map((p) => ({ lat: p.lat, lon: p.lon }))]);
+  for (const [date, pts] of [...byDate].sort((a, z) => a[0].localeCompare(z[0]))) {
+    const t = time(date);
+    open = open.filter((g) => {
+      const alive = t - time(g.last) <= gapDays * DAY && t - time(g.start) <= (maxDays - 1) * DAY;
+      if (!alive) done.push(g);
+      return alive;
+    });
+    const joined = new Map<Group, LatLon[]>();
+    const started: Group[] = [];
+    for (const cluster of dayClusters(pts, km)) {
+      let best: Group | null = null;
+      let bestKm = Infinity;
+      for (const g of open) {
+        const d = nearestKm(cluster, g.lastPts);
+        if (d <= km && d < bestKm) [best, bestKm] = [g, d];
+      }
+      if (best) joined.set(best, [...(joined.get(best) ?? []), ...cluster]);
+      else started.push({ start: date, last: date, lastPts: cluster, pts: [...cluster], dates: [date] });
     }
+    // Updated after the whole day, so each cluster was compared with the event's previous sample day.
+    for (const [g, today] of joined) {
+      g.pts.push(...today);
+      g.dates.push(date);
+      g.last = date;
+      g.lastPts = today;
+    }
+    open.push(...started);
   }
-  return groups.map((g) => {
-    const firmsDays = [...g.dates].sort();
-    const lat = g.pts.reduce((s, p) => s + p.lat, 0) / g.pts.length;
-    const lon = g.pts.reduce((s, p) => s + p.lon, 0) / g.pts.length;
-    return {
-      id: `firms-${firmsDays[0]}-${lat.toFixed(3)}-${lon.toFixed(3)}`,
-      source: 'firms' as const,
-      start: firmsDays[0],
-      end: firmsDays[firmsDays.length - 1],
-      ha: null,
-      land: null,
-      lat,
-      lon,
-      outline: null,
-      firmsDays,
-      detections: g.pts.length,
-    };
-  });
+  return [...done, ...open]
+    .sort((a, z) => a.start.localeCompare(z.start))
+    .map((g) => {
+      const lat = g.pts.reduce((s, p) => s + p.lat, 0) / g.pts.length;
+      const lon = g.pts.reduce((s, p) => s + p.lon, 0) / g.pts.length;
+      return {
+        id: `firms-${g.start}-${lat.toFixed(3)}-${lon.toFixed(3)}`,
+        source: 'firms' as const,
+        start: g.start,
+        end: g.last,
+        ha: null,
+        land: null,
+        lat,
+        lon,
+        outline: null,
+        firmsDays: g.dates,
+        detections: g.pts.length,
+        points: g.pts,
+      };
+    });
+}
+
+/**
+ * Whether a detection belongs to the fire, for how long it burnt: inside a burnt area's outline, or
+ * within 1 km of one of the places FIRMS saw the event (its middle only when the places are unknown).
+ */
+export function seesFire(f: AreaFire, x: LatLon): boolean {
+  if (f.outline) return inRings(f.outline, x);
+  return (f.points?.length ? f.points : [f]).some((p) => distanceKm(p.lat, p.lon, x.lat, x.lon) <= 1);
 }
 
 /** A FIRMS event seen only a few times: a spot, not a fire worth a line of its own. */
@@ -298,8 +360,9 @@ const MAX_SPAN_DAYS = 40;
  * How long a fire burnt, by daily FIRMS (all VIIRS satellites): EFFIS burns from 2 days before their
  * start to 5 after their end, FIRMS events 6 days either side of their sample days, at most 40 days
  * (`capped` when the window was longer: its end is then not looked at). A day counts when a detection
- * lies inside the outline (or within 1 km of a FIRMS event's place); days that could not be read are
- * left out and counted in `unread`. Null when no day saw fire or none could be read.
+ * belongs to the fire (`seesFire`: inside the outline, or within 1 km of a place FIRMS saw the event);
+ * days that could not be read are left out and counted in `unread`. Null when no day saw fire or none
+ * could be read.
  */
 export async function burnSpan(f: AreaFire): Promise<BurnSpan | null> {
   const from = addDays(f.start, f.source === 'effis' ? -2 : -6);
@@ -308,12 +371,14 @@ export async function burnSpan(f: AreaFire): Promise<BurnSpan | null> {
   for (let d = from; d <= to; d = addDays(d, 1)) if (d >= VIIRS_FROM) all.push(d);
   const dates = all.slice(0, MAX_SPAN_DAYS);
   if (!dates.length) return null;
-  const radius = f.outline ? Math.max(...f.outline.flat().map((p) => distanceKm(f.lat, f.lon, p.lat, p.lon))) + 1 : 2;
+  // Far enough from the middle to reach every point of the outline, or every place of the event, and 1 km past it.
+  const reach = f.outline ? f.outline.flat() : (f.points ?? []);
+  const radius = Math.max(1, ...reach.map((p) => distanceKm(f.lat, f.lon, p.lat, p.lon))) + 1;
   const hits: (boolean | null)[] = [];
   // A few days at a time: the archive's tiles come from three servers.
   for (let i = 0; i < dates.length; i += 8) {
     const part = await Promise.all(dates.slice(i, i + 8).map((d) => detectionsNear(VIIRS, d, f.lat, f.lon, radius)));
-    for (const list of part) hits.push(list ? list.some((x) => !x.low && (f.outline ? inRings(f.outline, x) : distanceKm(f.lat, f.lon, x.lat, x.lon) <= 1)) : null);
+    for (const list of part) hits.push(list ? list.some((x) => !x.low && seesFire(f, x)) : null);
   }
   const span = spanFromHits(dates, hits);
   return span && { ...span, capped: all.length > dates.length, unread: hits.filter((h) => h === null).length };
