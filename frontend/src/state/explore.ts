@@ -178,6 +178,16 @@ function chartFor(id: VariableId | null, current: VariableId): VariableId {
   return current;
 }
 
+/**
+ * The analysis period once the chart variable becomes `next`: the variable's own opening period
+ * when it has one (ozone: the recovery years since 2000, not a line through its turning point),
+ * otherwise the period there was.
+ */
+function periodFor(next: VariableId, state: Pick<ExploreState, 'chartVariable' | 'from' | 'to'>): Pick<ExploreState, 'from' | 'to'> {
+  const p = next !== state.chartVariable ? variableById[next].defaultPeriod : undefined;
+  return p ? { from: p[0], to: p[1] } : { from: state.from, to: state.to };
+}
+
 /** The middle month of each season (winter: January of its year). */
 export const SEASON_MIDDLE: Record<Exclude<Season, 'year'>, number> = { djf: 1, mam: 4, jja: 7, son: 10 };
 
@@ -241,6 +251,7 @@ export function reducer(state: ExploreState, action: Action): ExploreState {
         month,
         year: yearFor(id, state.year),
         chartVariable: chartFor(id, state.chartVariable),
+        ...periodFor(chartFor(id, state.chartVariable), state),
         caseId: null,
         playing: false,
         day: null,
@@ -370,7 +381,7 @@ export function reducer(state: ExploreState, action: Action): ExploreState {
       // Days exist only for NASA POWER variables, months only for monthly sources.
       const kind = variableById[action.id].series?.kind;
       const view = state.chartView === 'day' && kind !== 'power' ? 'year' : (state.chartView === 'month' || state.chartView === 'cycle') && kind !== 'power' && kind !== 'grid' ? 'year' : state.chartView;
-      const next = { ...state, chartVariable: action.id, chartView: view };
+      const next = { ...state, chartVariable: action.id, chartView: view, ...periodFor(action.id, state) };
       // The globe shows what the chart shows. A layer that was there for the old chart variable
       // makes way; a layer the user chose apart from the chart stays on under the new one.
       if (action.id === state.variable) return next;
@@ -437,6 +448,7 @@ export function reducer(state: ExploreState, action: Action): ExploreState {
         month,
         day: action.date.length === 10 ? action.date : null,
         chartVariable: chartFor(action.variable, state.chartVariable),
+        ...periodFor(chartFor(action.variable, state.chartVariable), state),
         compare: null,
         blackout: false,
         playing: false,

@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { MonthlyRow } from '../analysis/series';
-import { clampTo } from '../analysis/facts';
-import { forecastAt, type Band } from '../analysis/stats';
+import { expectedNext } from '../analysis/ahead';
+import type { Band } from '../analysis/stats';
 import { svgToPng, toCsv, yScale, type ChartHandle } from './chartExport';
 
 type Props = {
@@ -17,6 +17,8 @@ type Props = {
   years?: number[];
   /** Values the quantity can never pass: the expected range keeps inside. */
   bounds?: { min?: number; max?: number };
+  /** A count or a ratio: a month's straight line that would reach a limit is not carried on. */
+  ratio?: boolean;
   labels: {
     months: string[];
     mean: (from: number, to: number) => string;
@@ -32,11 +34,11 @@ const YEARS_SHOWN = 4;
 
 /**
  * Months along the bottom, one line per recent year (one hue, brighter for newer years), the mean
- * of the whole period, and the expected next year: each month's trend over the period carried on
- * one year, with the 95% range for that month.
+ * of the whole period, and the expected next year: the trend of each month whose own change is
+ * steady carried on one year, the usual value of the other months, with the 95% range for each.
  */
 export const SeasonChart = forwardRef<ChartHandle, Props>(function SeasonChart(props, ref) {
-  const { rows, slot, from, to, unit, format, forecast, labels, bounds } = props;
+  const { rows, slot, from, to, unit, format, forecast, labels, bounds, ratio } = props;
   const picked = props.years?.join(',') ?? '';
   const hostRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -61,13 +63,16 @@ export const SeasonChart = forwardRef<ChartHandle, Props>(function SeasonChart(p
       return v.length >= 5 ? v.reduce((a, b) => a + b, 0) / v.length : NaN;
     });
     const next: (Band | null)[] = forecast
-      ? Array.from({ length: 12 }, (_, m) => {
-          const b = forecastAt(period.map((r) => ({ x: r.year, y: r.values[m] })), to + 1);
-          return b && { x: b.x, mid: clampTo(b.mid, bounds), low: clampTo(b.low, bounds), high: clampTo(b.high, bounds) };
-        })
+      ? Array.from({ length: 12 }, (_, m) =>
+          expectedNext(
+            period.map((r) => ({ x: r.year, y: r.values[m] })),
+            to + 1,
+            { ratio, bounds },
+          ),
+        )
       : [];
     return { years, mean, next };
-  }, [rows, from, to, forecast, picked, bounds]);
+  }, [rows, from, to, forecast, picked, bounds, ratio]);
 
   const values = [
     ...model.years.flatMap((r) => r.values),

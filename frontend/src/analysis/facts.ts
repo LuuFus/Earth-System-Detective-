@@ -88,6 +88,29 @@ export function monthDepartures(rows: MonthlyRow[], year: number): MonthDepartur
   return out.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
 }
 
+export type LevelDifference = { meanA: number; meanB: number; diff: number; tolerance: number; same: boolean };
+
+/**
+ * How the means of two places over the same years differ, and whether the difference is measured
+ * at all. Below the larger of the data's own step (GISTEMP keeps 0.1 °C) and half the standard
+ * error of the difference, sqrt(s_a²/n_a + s_b²/n_b), the two are "about the same".
+ */
+export function compareLevels(a: number[], b: number[], step = 0): LevelDifference | null {
+  const va = a.filter(Number.isFinite);
+  const vb = b.filter(Number.isFinite);
+  if (!va.length || !vb.length) return null;
+  const stat = (v: number[]) => {
+    const m = v.reduce((x, y) => x + y, 0) / v.length;
+    const s2 = v.length > 1 ? v.reduce((x, y) => x + (y - m) ** 2, 0) / (v.length - 1) : 0;
+    return { m, se2: s2 / v.length };
+  };
+  const sa = stat(va);
+  const sb = stat(vb);
+  const diff = sa.m - sb.m;
+  const tolerance = Math.max(step, 0.5 * Math.sqrt(sa.se2 + sb.se2));
+  return { meanA: sa.m, meanB: sb.m, diff, tolerance, same: Math.abs(diff) < Math.max(tolerance, 1e-9) };
+}
+
 /** Keeps a value inside physical limits (no negative fires, no humidity above 100%). */
 export function clampTo(v: number, bounds?: { min?: number; max?: number }): number {
   if (!bounds) return v;

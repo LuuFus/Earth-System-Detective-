@@ -5,7 +5,11 @@ import { trendBand, type Band, type Point, type TrendStats } from '../analysis/s
 import { svgToPng, toCsv, yScale, type ChartHandle } from './chartExport';
 
 export type { ChartHandle } from './chartExport';
-export type ChartSeries = { id: 'A' | 'B'; name: string; points: Point[]; stats: TrendStats | null };
+/**
+ * One region's line. `ahead`: its trend may be carried on past the period (a steady change over a
+ * long enough window, see analysis/ahead.ts); the band ahead is drawn only for such series.
+ */
+export type ChartSeries = { id: 'A' | 'B'; name: string; points: Point[]; stats: TrendStats | null; ahead?: boolean };
 /** An event mark: drawn as a hairline with a short label, explained on hover. */
 export type ChartMark = { year: number; label: string; detail: string; source?: { label: string; url: string } };
 export type Resolution = 'year' | 'month' | 'day';
@@ -31,6 +35,8 @@ type Labels = {
 type Props = {
   series: ChartSeries[];
   unit: string;
+  /** What the values are, for the CSV header, when the unit alone would mislead (anomalies). */
+  csvUnit?: string;
   from: number;
   to: number;
   resolution: Resolution;
@@ -127,6 +133,7 @@ function ticksFor(v0: number, v1: number, plotW: number, months: string[]): { x:
  */
 export const Chart = forwardRef<ChartHandle, Props>(function Chart(props, ref) {
   const { series, unit, from, to, resolution, format, marks, mapYear, onPickYear, labels, bounds } = props;
+  const csvUnit = props.csvUnit ?? unit;
   const forecast = resolution === 'year' ? props.forecast : 0;
   const hostRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -166,12 +173,12 @@ export const Chart = forwardRef<ChartHandle, Props>(function Chart(props, ref) {
 
   const sorted = useMemo(() => series.map((s) => ({ ...s, points: [...s.points].sort((a, b) => a.x - b.x) })), [series]);
 
-  // The trend carried on: a band per region, year by year after `to`.
+  // The trend carried on: a band per region whose trend may be carried on, year by year after `to`.
   const bands = useMemo(() => {
     const out = new Map<string, Band[]>();
     if (forecast <= 0) return out;
     for (const s of sorted) {
-      if (!s.stats) continue;
+      if (!s.stats || !s.ahead) continue;
       const list: Band[] = [];
       for (let yr = to; yr <= end; yr++) {
         const b = trendBand(s.stats, yr);
@@ -346,7 +353,7 @@ export const Chart = forwardRef<ChartHandle, Props>(function Chart(props, ref) {
     toCsv() {
       const num = (v: number) => (Number.isFinite(v) ? String(Number(v.toFixed(4))) : '');
       if (resolution !== 'year') {
-        const head = [resolution === 'month' ? 'month' : 'date', ...sorted.map((s) => `${s.id}: ${s.name} (${unit})`)];
+        const head = [resolution === 'month' ? 'month' : 'date', ...sorted.map((s) => `${s.id}: ${s.name} (${csvUnit})`)];
         const keys = new Map<string, string[]>();
         const iso = (t: number) => {
           const d = toDate(t);
@@ -363,7 +370,7 @@ export const Chart = forwardRef<ChartHandle, Props>(function Chart(props, ref) {
         );
         return toCsv([head, ...[...keys.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, row]) => [k, ...row])]);
       }
-      const head = ['year', ...sorted.map((s) => `${s.id}: ${s.name} (${unit})`)];
+      const head = ['year', ...sorted.map((s) => `${s.id}: ${s.name} (${csvUnit})`)];
       for (const s of sorted) if (bands.has(s.id)) head.push(`${s.id}: ${labels.expected}`, `${s.id}: ${labels.range} low`, `${s.id}: ${labels.range} high`);
       const rows: string[][] = [head];
       for (let yr = from; yr <= end; yr++) {

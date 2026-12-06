@@ -1,11 +1,14 @@
-// Two places side by side by everything the site can measure: people, industry, nature, what is
-// happening now and the climate. Each number loads on its own and shows as soon as it arrives.
+// Two cities (or points) side by side: a fixed set of numbers about people, industry, nature, what
+// is happening now and the climate. Snapshots and climate normals, not trends: the Result tab has
+// those, for countries too. Each number loads on its own and shows as soon as it arrives, with
+// where it was measured (the circle, the centre point, a station, the city).
 
 import { useEffect, useState } from 'react';
 import type { Region } from '../../analysis/series';
 import type { LiveManifest } from '../../data/live';
-import { measure, METRICS, type Measure, type MetricDef, type MetricId, type PlaceInput } from '../../data/placeStats';
+import { better, measure, METRICS, type Measure, type MetricDef, type MetricId, type PlaceInput } from '../../data/placeStats';
 import { useI18n } from '../../i18n/I18n';
+import { regionName } from '../../i18n/format';
 import { usePlacesText } from '../../i18n/places';
 
 type Props = { regionA: Region | null; regionB: Region | null; manifest: LiveManifest | null };
@@ -54,6 +57,7 @@ export function PlaceCompare({ regionA, regionB, manifest }: Props) {
   const va = ma.values;
   const vb = mb.values;
   const anyFailed = ma.failed.length + mb.failed.length > 0;
+  // A country or a large area: this table is for cities and points; the Result tab takes the whole country.
   if (!a) return <p className="note">{t.onlyPoints}</p>;
   const name = (r: Region | null, slot: string) => (r?.kind === 'point' && r.name ? r.name[lang] : slot);
   const nf = (digits: number) => new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { maximumFractionDigits: digits, minimumFractionDigits: digits });
@@ -71,19 +75,21 @@ export function PlaceCompare({ regionA, regionB, manifest }: Props) {
     );
   };
 
-  /** Which side is better (for people), or null when it does not matter or is not known. */
-  const verdict = (m: MetricDef, x: Measure | undefined, y: Measure | undefined): 'a' | 'b' | null => {
-    if (m.better === 'none' || !x || !y || !Number.isFinite(x.value) || !Number.isFinite(y.value) || x.value === y.value) return null;
-    const aMore = x.value > y.value;
-    return (m.better === 'more') === aMore ? 'a' : 'b';
-  };
+  /**
+   * Which side is better (for people), or null: when it does not matter, is not known, is a
+   * snapshot of the moment, or the two differ by no more than 10% or the precision shown.
+   */
+  const verdict = (m: MetricDef, x: Measure | undefined, y: Measure | undefined): 'a' | 'b' | null => better(m, x?.value, y?.value);
 
   const groups = [...new Set(METRICS.map((m) => m.group))];
+  const title = t.title(METRICS.length);
   return (
-    <section className="place-cmp" aria-label={t.title}>
-      <h3 className="place-cmp__title">{t.title}</h3>
+    <section className="place-cmp" aria-label={title}>
+      <h3 className="place-cmp__title">{title}</h3>
       <p className="note">{t.intro}</p>
-      {!b && <p className="note">{t.pickB}</p>}
+      {!regionB && <p className="note">{t.pickB}</p>}
+      {regionB && !b && <p className="note">{t.notPointB(regionName(regionB, lang), regionB.kind === 'country')}</p>}
+      {b && <p className="note">{t.colours}</p>}
       <table className="place-cmp__table">
         <thead>
           <tr>

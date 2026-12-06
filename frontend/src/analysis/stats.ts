@@ -2,6 +2,15 @@
 // the Mann-Kendall test, ordinary least squares with a t-test, and the Weatherhead et al.
 // (1998) estimate of how many years a trend needs before it can be detected. Monthly series
 // use the seasonal Mann-Kendall test (Hirsch, Slack and Smith 1982).
+//
+// Neighbouring years are often alike (a warm year tends to follow a warm one), and a test that
+// takes them as independent finds "steady changes" too often. So the tests here allow for it:
+// - Mann-Kendall: Var(S) grows by 1 + 2 Σ (1 − k/n) r1^k, r1 the lag-1 autocorrelation of the
+//   values with the Theil-Sen trend taken away (Hamed and Rao 1998; Yue and Wang 2004, AR(1) form);
+// - least squares and the band ahead: the effective number of values n(1 − r1)/(1 + r1)
+//   (Santer et al. 2000);
+// - seasonal Mann-Kendall: the covariance between months (Hirsch and Slack 1984).
+// With no autocorrelation every number is the textbook one; those are kept in `raw`.
 
 export type Point = { x: number; y: number };
 
@@ -16,24 +25,34 @@ export type TrendStats = {
   pairsUp: number;
   pairsDown: number;
   pairsTie: number;
-  /** Variance of S (tie-corrected), kept so the explanation can show the arithmetic. */
+  /** Variance of S (tie-corrected) as if every value were independent, kept so the explanation can show the arithmetic. */
   varS: number;
+  /**
+   * Var(S) the test uses: `varS` times the autocorrelation factor (yearly values), or with the
+   * covariance between months added (seasonal test). Never below `varS`.
+   */
+  varSAdj: number;
+  /** Lag-1 autocorrelation of the detrended values the Mann-Kendall test allowed for, 0 to 0.95 (0 for the seasonal test). */
+  ar1: number;
   /** Theil-Sen slope, units per year. */
   sen: number;
   senIntercept: number;
-  /** 95% confidence interval of the Theil-Sen slope (Gilbert 1987), units per year. */
+  /** 95% confidence interval of the Theil-Sen slope (Gilbert 1987, from `varSAdj`), units per year. */
   senLow: number;
   senHigh: number;
-  /** Mann-Kendall S, its z-score and two-sided p-value (tie-corrected variance). */
+  /** Mann-Kendall S, its z-score and two-sided p-value (from `varSAdj`). */
   mkS: number;
   mkZ: number;
   mkP: number;
-  /** Least-squares slope (units per year), its t statistic and two-sided p-value. */
+  /** Least-squares slope (units per year), its standard error, t statistic and two-sided p-value, all with `nEff`. */
   olsSlope: number;
   olsIntercept: number;
+  olsSe: number;
   olsT: number;
   olsP: number;
   r2: number;
+  /** Effective number of independent values for least squares, n(1 − r1)/(1 + r1) with r1 = max(0, phi) (Santer et al. 2000). */
+  nEff: number;
   /** Lag-1 autocorrelation of the least-squares residuals. */
   phi: number;
   /** Standard deviation of the residuals. */
@@ -43,12 +62,20 @@ export type TrendStats = {
   sxx: number;
   /** Total years needed to detect the trend (Weatherhead 1998), or null if no trend. */
   yearsNeeded: number | null;
+  /** The same tests as if every value were independent of its neighbours (what SciPy and the textbooks give). */
+  raw: { mkZ: number; mkP: number; senLow: number; senHigh: number; olsSe: number; olsT: number; olsP: number };
 };
 
 export type Verdict = 'significant' | 'weak' | 'insufficient';
 
 export const ALPHA = 0.05;
 export const MIN_YEARS = 10;
+/**
+ * Below this many years a period is a short window: its rate is dominated by year-to-year swings,
+ * and a line carried on from it overshoots (a backtest on GISTEMP and NASA POWER: the 95% band held
+ * 74% of real outcomes for 10-year windows, 94% for 20 and 96% for 30). WMO uses 30 years.
+ */
+export const SHORT_YEARS = 20;
 
 const Z975 = 1.959963984540054;
 
@@ -167,14 +194,59 @@ function senInterval(sorted: number[], varS: number): [number, number] {
   return [sorted[Math.min(count - 1, Math.max(0, m1 - 1))], sorted[Math.min(count - 1, Math.max(0, m2 - 1))]];
 }
 
-/** Weatherhead et al. (1998): n* = [3.3 sigma / |omega| * sqrt((1 + phi) / (1 - phi))]^(2/3) years. */
+/**
+ * Weatherhead et al. (1998): n* = [3.3 sigma / |omega| * sqrt((1 + phi) / (1 - phi))]^(2/3) years,
+ * the years after which a trend of omega a year would most likely (about 9 times in 10) be seen.
+ * The formula is written for monthly noise: yearly noise enters as sqrt(12) times its own SD.
+ */
 function weatherhead(sigma: number, perYear: number, phi: number): number | null {
   if (!(Math.abs(perYear) > 0)) return null;
   const v = Math.pow(((3.3 * sigma) / Math.abs(perYear)) * Math.sqrt((1 + phi) / (1 - phi)), 2 / 3);
   return Number.isFinite(v) ? v : null;
 }
 
-/** Least squares with a t-test, the residual noise and its lag-1 autocorrelation. */
+/** Lag-1 autocorrelation of values in time order, their mean taken away. */
+function lag1(v: number[]): number {
+  const n = v.length;
+  if (n < 3) return 0;
+  const m = v.reduce((a, b) => a + b, 0) / n;
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < n; i++) {
+    den += (v[i] - m) ** 2;
+    if (i > 0) num += (v[i] - m) * (v[i - 1] - m);
+  }
+  return den > 0 ? num / den : 0;
+}
+
+/**
+ * How much Var(S) grows when neighbouring values are alike, for an AR(1) series with lag-1
+ * autocorrelation r1 (rho_k = r1^k): 1 + 2 Σ_{k=1}^{n-1} (1 − k/n) r1^k (Hamed and Rao 1998,
+ * Yue and Wang 2004). r1 is clipped to [0, 0.95]: unlike neighbours never make a test surer.
+ */
+export function autocorrelationFactor(n: number, r1: number): number {
+  const r = Math.min(0.95, Math.max(0, r1));
+  let f = 1;
+  let rk = 1;
+  for (let k = 1; k < n; k++) {
+    rk *= r;
+    if (rk < 1e-12) break;
+    f += 2 * (1 - k / n) * rk;
+  }
+  return f;
+}
+
+/** Santer et al. (2000): independent values worth n values with lag-1 autocorrelation r1 (clipped to [0, 0.95]), at least 3. */
+export function effectiveN(n: number, r1: number): number {
+  const r = Math.min(0.95, Math.max(0, r1));
+  return Math.min(n, Math.max(3, (n * (1 - r)) / (1 + r)));
+}
+
+/**
+ * Least squares with a t-test, the residual noise and its lag-1 autocorrelation. The slope's
+ * standard error and the test use the effective number of values (Santer et al. 2000):
+ * SE · sqrt((n − 2)/(nEff − 2)), t with nEff − 2 degrees of freedom.
+ */
 function leastSquares(xs: number[], ys: number[]) {
   const n = xs.length;
   const mx = xs.reduce((a, b) => a + b, 0) / n;
@@ -193,9 +265,6 @@ function leastSquares(xs: number[], ys: number[]) {
   const sse = residuals.reduce((a, r) => a + r * r, 0);
   const df = n - 2;
   const se = Math.sqrt(sse / df / sxx);
-  // Values exactly on a line leave no noise: any slope is then certain, a flat line is no trend.
-  const olsT = se > 0 ? olsSlope / se : olsSlope === 0 ? 0 : Math.sign(olsSlope) * Infinity;
-  const olsP = Number.isFinite(olsT) ? studentTwoSided(olsT, df) : 0;
   const r2 = syy > 0 ? 1 - sse / syy : 0;
   const residualSd = Math.sqrt(sse / df);
   let num = 0;
@@ -205,7 +274,30 @@ function leastSquares(xs: number[], ys: number[]) {
     if (i > 0) num += residuals[i] * residuals[i - 1];
   }
   const phi = den > 0 ? Math.max(-0.95, Math.min(0.95, num / den)) : 0;
-  return { olsSlope, olsIntercept, olsT, olsP, r2, phi, residualSd, xMean: mx, sxx };
+  const nEff = effectiveN(n, phi);
+  const dfEff = Math.max(1, nEff - 2);
+  const seEff = se * Math.sqrt(df / dfEff);
+  // Values exactly on a line leave no noise: any slope is then certain, a flat line is no trend.
+  const test = (s: number, d: number) => {
+    const t = s > 0 ? olsSlope / s : olsSlope === 0 ? 0 : Math.sign(olsSlope) * Infinity;
+    return { t, p: Number.isFinite(t) ? studentTwoSided(t, d) : 0 };
+  };
+  const iid = test(se, df);
+  const eff = test(seEff, dfEff);
+  return {
+    olsSlope,
+    olsIntercept,
+    olsSe: seEff,
+    olsT: eff.t,
+    olsP: eff.p,
+    r2,
+    nEff,
+    phi,
+    residualSd,
+    xMean: mx,
+    sxx,
+    rawOls: { olsSe: se, olsT: iid.t, olsP: iid.p },
+  };
 }
 
 export function trendStats(points: Point[]): TrendStats | null {
@@ -215,12 +307,17 @@ export function trendStats(points: Point[]): TrendStats | null {
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
   const mk = kendall(xs, ys);
-  const { mkZ, mkP } = kendallTest(mk.s, mk.varS);
   const slopes = mk.slopes.sort((a, b) => a - b);
   const sen = median(slopes);
   const senIntercept = median(xs.map((x, i) => ys[i] - sen * x).sort((a, b) => a - b));
-  const [senLow, senHigh] = senInterval(slopes, mk.varS);
-  const ls = leastSquares(xs, ys);
+  // Neighbouring years alike: Var(S) grows (AR(1) of the values with the Sen trend taken away).
+  const ar1 = Math.min(0.95, Math.max(0, lag1(ys.map((y, i) => y - sen * xs[i]))));
+  const varSAdj = mk.varS * autocorrelationFactor(n, ar1);
+  const { mkZ, mkP } = kendallTest(mk.s, varSAdj);
+  const [senLow, senHigh] = senInterval(slopes, varSAdj);
+  const iid = kendallTest(mk.s, mk.varS);
+  const [rawLow, rawHigh] = senInterval(slopes, mk.varS);
+  const { rawOls, ...ls } = leastSquares(xs, ys);
   return {
     n,
     years: n,
@@ -229,6 +326,8 @@ export function trendStats(points: Point[]): TrendStats | null {
     pairsDown: mk.down,
     pairsTie: mk.tie,
     varS: mk.varS,
+    varSAdj,
+    ar1,
     sen,
     senIntercept,
     senLow,
@@ -237,15 +336,46 @@ export function trendStats(points: Point[]): TrendStats | null {
     mkZ,
     mkP,
     ...ls,
-    yearsNeeded: weatherhead(ls.residualSd, sen, ls.phi),
+    // Weatherhead's formula is written for monthly noise: yearly noise counts sqrt(12) times.
+    yearsNeeded: weatherhead(Math.sqrt(12) * ls.residualSd, sen, ls.phi),
+    raw: { mkZ: iid.mkZ, mkP: iid.mkP, senLow: rawLow, senHigh: rawHigh, ...rawOls },
   };
+}
+
+/**
+ * Hirsch and Slack (1984): the covariance of the Mann-Kendall S of two seasons over the same n
+ * years, (K_gh + 4 Σ_j R_jg R_jh − n(n + 1)²) / 3, where K_gh counts the pairs of years in which
+ * both seasons moved the same way (+1) or opposite ways (−1), and R_jg is the rank of year j
+ * within season g. A missing value counts as no move and takes the middle rank (n + 1) / 2.
+ */
+function seasonCovariance(g: number[], h: number[]): number {
+  const n = g.length;
+  const sgn = (v: number) => (v > 0 ? 1 : v < 0 ? -1 : 0);
+  let k = 0;
+  for (let i = 0; i < n - 1; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const d = (g[j] - g[i]) * (h[j] - h[i]);
+      if (Number.isFinite(d)) k += sgn(d);
+    }
+  }
+  const rank = (v: number[], j: number) => {
+    if (!Number.isFinite(v[j])) return (n + 1) / 2;
+    let s = 0;
+    for (let i = 0; i < n; i++) if (Number.isFinite(v[i])) s += sgn(v[j] - v[i]);
+    return (n + 1 + s) / 2;
+  };
+  let rr = 0;
+  for (let j = 0; j < n; j++) rr += rank(g, j) * rank(h, j);
+  return (k + 4 * rr - n * (n + 1) ** 2) / 3;
 }
 
 /**
  * Seasonal Mann-Kendall test (Hirsch, Slack and Smith 1982) for monthly values: each month is
  * compared only with the same month of other years, so the seasonal cycle does not count as a
- * trend. S and its variance are sums over the months; the slope is the median of the
- * same-month slopes (the seasonal Kendall slope). Least squares and the noise use the values
+ * trend. S is the sum over the months; its variance is the sum of the months' variances plus
+ * the covariance between every two months (Hirsch and Slack 1984): a warm year tends to be warm
+ * in many months at once, so the months are not twelve independent tests. The slope is the median
+ * of the same-month slopes (the seasonal Kendall slope). Least squares and the noise use the values
  * with each month's own mean taken away.
  */
 export function seasonalTrendStats(points: (Point & { season: number })[]): TrendStats | null {
@@ -279,15 +409,31 @@ export function seasonalTrendStats(points: (Point & { season: number })[]): Tren
     for (const v of k.slopes) slopes.push(v);
   });
   if (!slopes.length) return null;
-  const { mkZ, mkP } = kendallTest(s, varS);
+  // The covariance between months, on one table of years (a month missing in a year is NaN).
+  const yearList = [...new Set(pts.map((p) => Math.floor(p.x)))].sort((a, b) => a - b);
+  const yearIndex = new Map(yearList.map((y, i) => [y, i]));
+  const table = [...bySeason.values()]
+    .filter((list) => list.length >= 2)
+    .map((list) => {
+      const row = new Array<number>(yearList.length).fill(NaN);
+      for (const p of list) row[yearIndex.get(Math.floor(p.x))!] = p.y;
+      return row;
+    });
+  let cov = 0;
+  for (let g = 0; g < table.length; g++) for (let h = g + 1; h < table.length; h++) cov += 2 * seasonCovariance(table[g], table[h]);
+  // Months that move against each other would shrink the variance: never let that make a test surer.
+  const varSAdj = varS + Math.max(0, cov);
+  const { mkZ, mkP } = kendallTest(s, varSAdj);
+  const iid = kendallTest(s, varS);
   slopes.sort((a, b) => a - b);
   const sen = median(slopes);
   const xs = pts.map((p) => p.x);
   const level = pts.reduce((a, p) => a + p.y, 0) / pts.length;
   const anomalies = pts.map((p) => p.y - mean.get(p.season)! + level);
   const senIntercept = median(xs.map((x, i) => anomalies[i] - sen * x).sort((a, b) => a - b));
-  const [senLow, senHigh] = senInterval(slopes, varS);
-  const ls = leastSquares(xs, anomalies);
+  const [senLow, senHigh] = senInterval(slopes, varSAdj);
+  const [rawLow, rawHigh] = senInterval(slopes, varS);
+  const { rawOls, ...ls } = leastSquares(xs, anomalies);
   return {
     n: pts.length,
     years: Math.floor(xs[xs.length - 1]) - Math.floor(xs[0]) + 1,
@@ -296,6 +442,8 @@ export function seasonalTrendStats(points: (Point & { season: number })[]): Tren
     pairsDown: down,
     pairsTie: tie,
     varS,
+    varSAdj,
+    ar1: 0,
     sen,
     senIntercept,
     senLow,
@@ -306,6 +454,7 @@ export function seasonalTrendStats(points: (Point & { season: number })[]): Tren
     ...ls,
     // Weatherhead's formula is written for monthly noise and a trend per year.
     yearsNeeded: weatherhead(ls.residualSd, sen, ls.phi),
+    raw: { mkZ: iid.mkZ, mkP: iid.mkP, senLow: rawLow, senHigh: rawHigh, ...rawOls },
   };
 }
 
@@ -338,13 +487,17 @@ export type Band = { x: number; mid: number; low: number; high: number };
 
 /**
  * Where a single year is likely to fall if the trend goes on: the Theil-Sen line, with the 95%
- * least-squares prediction interval around it, t * s * sqrt(1 + 1/n + (x - mean)^2 / Sxx).
- * Not a weather forecast: it only continues the measured trend.
+ * least-squares prediction interval around it, t * s * sqrt(1 + (1/n + (x - mean)^2 / Sxx) * k),
+ * where k = (n - 2)/(nEff - 2) and t has nEff - 2 degrees of freedom (Santer et al. 2000): alike
+ * neighbouring years make the line less certain. Not a weather forecast: it only continues the
+ * measured trend.
  */
 export function trendBand(stats: TrendStats, x: number): Band {
   const mid = stats.senIntercept + stats.sen * x;
-  const t = studentQuantile(ALPHA, stats.n - 2);
-  const half = t * stats.residualSd * Math.sqrt(1 + 1 / stats.n + (x - stats.xMean) ** 2 / stats.sxx);
+  const df = Math.max(1, stats.nEff - 2);
+  const t = studentQuantile(ALPHA, df);
+  const inflate = Math.max(1, stats.n - 2) / df;
+  const half = t * stats.residualSd * Math.sqrt(1 + (1 / stats.n + (x - stats.xMean) ** 2 / stats.sxx) * inflate);
   return { x, mid, low: mid - half, high: mid + half };
 }
 
@@ -352,4 +505,30 @@ export function trendBand(stats: TrendStats, x: number): Band {
 export function forecastAt(points: Point[], x: number): Band | null {
   const stats = trendStats(points);
   return stats && stats.n >= MIN_YEARS ? trendBand(stats, x) : null;
+}
+
+/**
+ * Where a single value is likely to fall when there is no steady change to carry on: the usual
+ * level (the mean), with the 95% range for one value, t * s * sqrt(1 + 1/n), t with n - 1 degrees
+ * of freedom.
+ */
+export function levelBand(points: Point[], x: number): Band | null {
+  const ys = points.map((p) => p.y).filter(Number.isFinite);
+  const n = ys.length;
+  if (n < 3) return null;
+  const mid = ys.reduce((a, b) => a + b, 0) / n;
+  const sd = Math.sqrt(ys.reduce((a, y) => a + (y - mid) ** 2, 0) / (n - 1));
+  const half = studentQuantile(ALPHA, n - 1) * sd * Math.sqrt(1 + 1 / n);
+  return { x, mid, low: mid - half, high: mid + half };
+}
+
+/**
+ * Whether two trends really differ: the two-sided p-value of z = (b1 − b2) / sqrt(SE1² + SE2²)
+ * on the least-squares slopes, with the standard errors that allow for alike neighbouring years.
+ */
+export function slopeDifferenceP(a: TrendStats, b: TrendStats): number {
+  const se = Math.hypot(a.olsSe, b.olsSe);
+  if (!(se > 0)) return a.olsSlope === b.olsSlope ? 1 : 0;
+  const z = (a.olsSlope - b.olsSlope) / se;
+  return 2 * (1 - normalCdf(Math.abs(z)));
 }

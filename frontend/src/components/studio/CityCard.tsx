@@ -6,7 +6,7 @@ import { useMyCity } from '../../data/city';
 import type { CityPlace } from '../../data/cities';
 import { countryName } from '../../data/geo';
 import type { LiveManifest } from '../../data/live';
-import { measure, type Measure } from '../../data/placeStats';
+import { cityPeople, measure, type CityPeople, type Measure } from '../../data/placeStats';
 import { radLabel } from '../../data/radiation';
 import { useI18n } from '../../i18n/I18n';
 import { popShort, usePlacesText } from '../../i18n/places';
@@ -46,6 +46,20 @@ export function CityCard({ place, manifest, onCompare, onWeather, onClose }: Pro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, hasManifest]);
   const here = now.key === key ? now : { key };
+  // People, area and density of one place from one source (GHSL urban centre, else Natural Earth).
+  const [people, setPeople] = useState<{ key: string; c: CityPeople | null } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void cityPeople({ lat: place.lat, lon: place.lon, pop: place.pop, areaKm2: place.areaKm2 })
+      .catch(() => null)
+      .then((c) => !cancelled && setPeople({ key, c }));
+    return () => {
+      cancelled = true;
+    };
+    // The place is identified by its key; its Natural Earth numbers come with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const city = people?.key === key ? people.c : null;
   const nf = new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB');
   const country = place.code ? countryName(place.code, lang) : '';
   const km = (m: Measure | undefined) => Math.round(m?.km ?? 0);
@@ -66,24 +80,24 @@ export function CityCard({ place, manifest, onCompare, onWeather, onClose }: Pro
           <Icon name="close" size={18} />
         </button>
       </header>
-      {place.pop ? (
+      {city ? (
         <dl className="place-card__facts">
           <div>
             <dt>{t.pop}</dt>
-            <dd>{popShort(place.pop, lang)}</dd>
+            <dd>{popShort(city.pop, lang)}</dd>
           </div>
-          {place.areaKm2 ? (
+          {city.areaKm2 ? (
             <div>
               <dt>{t.area}</dt>
               <dd>
-                {nf.format(place.areaKm2)} {lang === 'uk' ? 'км²' : 'km²'}
+                {nf.format(city.areaKm2)} {lang === 'uk' ? 'км²' : 'km²'}
               </dd>
             </div>
           ) : null}
-          {place.areaKm2 ? (
+          {city.density ? (
             <div>
               <dt>{t.density}</dt>
-              <dd>{nf.format(Math.round(place.pop / place.areaKm2))}</dd>
+              <dd>{nf.format(Math.round(city.density))}</dd>
             </div>
           ) : null}
         </dl>
@@ -119,7 +133,7 @@ export function CityCard({ place, manifest, onCompare, onWeather, onClose }: Pro
         </button>
       </div>
       <p className="note">{t.compareHint}</p>
-      {place.pop ? <p className="legend__src">{t.source}</p> : null}
+      {city ? <p className="legend__src">{city.source === 'ghsl' ? t.sourceGhsl(city.name ?? '') : t.sourceNe(city.occupied)}</p> : null}
     </section>
   );
 }

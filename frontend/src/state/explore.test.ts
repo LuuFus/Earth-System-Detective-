@@ -73,6 +73,19 @@ describe('the chart and the globe show the same thing', () => {
     expect(s.variable).toBe('precip');
     expect(s.extra).toEqual(['truecolor']);
   });
+
+  it('ozone opens on the recovery years, not a line through its turning point', () => {
+    const s = reducer(initialState, { type: 'chartVariable', id: 'ozone' });
+    expect([s.from, s.to]).toEqual([2000, 2025]);
+    // From the layers too.
+    const l = reducer(initialState, { type: 'variable', id: 'ozone' });
+    expect([l.from, l.to]).toEqual([2000, 2025]);
+    // Other variables keep the period, and so does picking ozone again.
+    const t = reducer({ ...initialState, from: 1981, to: 2020 }, { type: 'chartVariable', id: 't2m' });
+    expect([t.from, t.to]).toEqual([1981, 2020]);
+    const again = reducer({ ...s, from: 1979 }, { type: 'chartVariable', id: 'ozone' });
+    expect(again.from).toBe(1979);
+  });
 });
 
 describe('years picked one by one', () => {

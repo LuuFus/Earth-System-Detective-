@@ -102,6 +102,22 @@ export type Variable = {
   bounds?: { min?: number; max?: number };
   /** Said above the analysis when the numbers do not depend on the place chosen. */
   seriesNote?: Text;
+  /**
+   * Values are departures from each place's own normal (GISTEMP: 1951-1980), not temperatures:
+   * two places are compared by how far each moved from its own normal, never as "warmer than".
+   */
+  anomaly?: boolean;
+  /** The step the stored values have (GISTEMP keeps 0.1 °C): a smaller difference is not measured. */
+  step?: number;
+  /**
+   * The quantity has a known turning point, so a straight line through every year must not be
+   * carried on ("+10 years" is not offered); the words say why.
+   */
+  noExtrapolate?: Text;
+  /** The period the analysis opens with when this variable is picked (the years that tell its story). */
+  defaultPeriod?: [number, number];
+  /** Below this yearly mean the series is unreliable (desert rain): a caution, and no "+10 years". */
+  dry?: { below: number; note: Text };
 };
 
 const WARMER = { up: { uk: 'тепліше', en: 'warmer' }, down: { uk: 'холодніше', en: 'colder' } };
@@ -158,6 +174,9 @@ export const variables: Variable[] = [
       en: 'how many degrees warmer (plus) or colder (minus) a year was than the 1951-1980 average',
     },
     more: WARMER,
+    anomaly: true,
+    // public/data/gistemp/meta.json: "scale": 0.1.
+    step: 0.1,
     source: { uk: 'NASA GISS, GISTEMP v4', en: 'NASA GISS, GISTEMP v4' },
     sourceUrl: 'https://data.giss.nasa.gov/gistemp/',
     series: { kind: 'gistemp' },
@@ -206,6 +225,15 @@ export const variables: Variable[] = [
     more: MORE,
     ratio: true,
     bounds: { min: 0 },
+    // Cairo, 1996-2025: NASA POWER jumps from about 28 mm a year (1996-2015) to about 151
+    // (2016-2024); ERA5 at the same point gives 12 mm for 2016 and about 35 a year for 2016-2025.
+    dry: {
+      below: 150,
+      note: {
+        uk: 'Тут дуже сухо: у середньому менше 150 мм опадів на рік. Над пустелями ряд опадів MERRA-2 (NASA POWER) буває зі стрибками, яких немає в інших джерелах: у Каїрі з 2016 року він показує в кілька разів більше, ніж реаналіз ERA5. Тож «зміна» тут може бути стрибком у самих даних. Перш ніж робити висновок, порівняйте з іншим джерелом (ERA5, GPCP, метеостанції). Лінію на 10 років уперед тут не продовжуємо.',
+        en: 'This place is very dry: less than 150 mm of rain and snow a year on average. Over deserts the MERRA-2 rain series (NASA POWER) can jump where other sources do not: at Cairo it shows several times more than the ERA5 reanalysis from 2016 on. So a "change" here may be a jump in the data itself. Compare with another source (ERA5, GPCP, weather stations) before drawing a conclusion. The line is not carried on 10 years ahead here.',
+      },
+    },
     source: { uk: 'NASA POWER і GMAO MERRA-2', en: 'NASA POWER and GMAO MERRA-2' },
     sourceUrl: POWER_URL,
     imagery: {
@@ -406,6 +434,15 @@ export const variables: Variable[] = [
     seriesNote: {
       uk: 'Це числа про озонову діру над Антарктидою: вони однакові для будь-якого місця, яке ви оберете. Над Україною озонової діри немає.',
       en: 'These numbers are about the ozone hole over Antarctica: they are the same for any place you pick. There is no ozone hole over Ukraine.',
+    },
+    // The hole grew until about 2000 and has not grown since (this series, 2000-2025: −1.35 million
+    // km² per decade, p = 0.11); WMO/UNEP Scientific Assessment of Ozone Depletion 2022, executive
+    // summary (https://csl.noaa.gov/assessments/ozone/2022/executivesummary/): Antarctic ozone back
+    // to 1980 values around 2066. So the analysis opens on the recovery years, and no line is carried on.
+    defaultPeriod: [2000, 2025],
+    noExtrapolate: {
+      uk: 'Озонова діра росла приблизно до 2000 року, а відтоді більше не росте: озоноруйнівні речовини заборонив Монреальський протокол. За оцінкою ВМО і ЮНЕП 2022 року, над Антарктидою озоновий шар повернеться до рівня 1980 року приблизно в 2066 році. Пряма лінія через усі роки цього повороту не бачить, тож продовжувати її вперед не можна.',
+      en: 'The ozone hole grew until about 2000 and has not grown since: the Montreal Protocol banned the substances that destroy ozone. The WMO/UNEP 2022 assessment expects the Antarctic ozone layer back at 1980 values around 2066. A straight line through all the years cannot see that turn, so it must not be carried on.',
     },
     source: { uk: 'NASA Ozone Watch (TOMS, OMI, OMPS)', en: 'NASA Ozone Watch (TOMS, OMI, OMPS)' },
     sourceUrl: 'https://ozonewatch.gsfc.nasa.gov/',

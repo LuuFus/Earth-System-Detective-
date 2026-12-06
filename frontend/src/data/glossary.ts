@@ -31,6 +31,12 @@ export const GLOSSARY_GROUPS: { id: GlossaryGroup; name: Text }[] = [
   { id: 'fire', name: { uk: 'Пожежі, радіація, війна', en: 'Fires, radiation, war' } },
 ];
 
+/** What p is: one definition for the glossary and the analysis drawer. */
+export const P_VALUE: Text = {
+  uk: 'p — імовірність побачити такий самий або сильніший тренд, якби насправді жодного тренду не було. Тренд називають значущим, якщо його дуже важко пояснити випадковими коливаннями.',
+  en: 'p is the chance of seeing a trend this strong or stronger if there were really no trend at all. A trend is called significant when random ups and downs can hardly explain it.',
+};
+
 export const glossary: Term[] = [
   // ---------- trends and statistics ----------
   {
@@ -60,10 +66,11 @@ export const glossary: Term[] = [
       'Var(S) = [n(n−1)(2n+5) − Σ t(t−1)(2t+5)] / 18',
       { uk: 'Z = (S − 1) / √Var(S), якщо S > 0;   Z = (S + 1) / √Var(S), якщо S < 0', en: 'Z = (S − 1) / √Var(S) if S > 0;   Z = (S + 1) / √Var(S) if S < 0' },
       'p = 2 · [1 − Φ(|Z|)]',
+      { uk: 'сусідні роки схожі: Var*(S) = Var(S) · [1 + 2 Σ_{k=1}^{n−1} (1 − k/n) · r₁^k], і Z рахуємо з Var*(S)', en: 'alike neighbouring years: Var*(S) = Var(S) · [1 + 2 Σ_{k=1}^{n−1} (1 − k/n) · r₁^k], and Z uses Var*(S)' },
     ],
     symbols: {
-      uk: 'sgn — знак різниці: +1 (зросло), −1 (впало), 0 (так само); n — кількість років; t — розміри груп однакових значень; Φ — функція нормального розподілу.',
-      en: 'sgn is the sign of the difference: +1 (up), −1 (down), 0 (same); n is the number of years; t the sizes of groups of equal values; Φ the normal distribution function.',
+      uk: 'sgn — знак різниці: +1 (зросло), −1 (впало), 0 (так само); n — кількість років; t — розміри груп однакових значень; Φ — функція нормального розподілу; r₁ — автокореляція років після вилучення тренду (від 0 до 0,95; Хамед і Рао 1998, Юе і Ван 2004).',
+      en: 'sgn is the sign of the difference: +1 (up), −1 (down), 0 (same); n is the number of years; t the sizes of groups of equal values; Φ the normal distribution function; r₁ the autocorrelation of the years with the trend taken away (0 to 0.95; Hamed and Rao 1998, Yue and Wang 2004).',
     },
     values: {
       uk: 'S > 0 — частіше зростає, S < 0 — частіше спадає. |Z| > 1,96 відповідає p < 0,05 — тренд значущий.',
@@ -80,10 +87,19 @@ export const glossary: Term[] = [
     group: 'stats',
     term: { uk: 'Сезонний тест і сезонний цикл', en: 'Seasonal test and seasonal cycle' },
     text: {
-      uk: 'Літо тепліше за зиму щороку — це сезонний цикл, а не тренд. Щоб він не заважав, сезонний тест Манна-Кендалла порівнює січень лише з іншими січнями, лютий — з лютими і так далі, а потім додає результати.',
-      en: 'Summer is warmer than winter every year — that is the seasonal cycle, not a trend. To keep it out of the way, the seasonal Mann-Kendall test compares January only with other Januaries, February with Februaries and so on, then adds the results.',
+      uk: 'Літо тепліше за зиму щороку — це сезонний цикл, а не тренд. Щоб він не заважав, сезонний тест Манна-Кендалла порівнює січень лише з іншими січнями, лютий — з лютими і так далі, а потім додає результати. Теплий рік часто теплий у багатьох місяцях одразу, тож 12 місяців — не 12 незалежних перевірок: тест додає зв’язок між місяцями (Гірш і Слек 1984).',
+      en: 'Summer is warmer than winter every year — that is the seasonal cycle, not a trend. To keep it out of the way, the seasonal Mann-Kendall test compares January only with other Januaries, February with Februaries and so on, then adds the results. A warm year is often warm in many months at once, so 12 months are not 12 independent checks: the test adds the link between months (Hirsch and Slack 1984).',
     },
-    formula: ['S = Σ_{m=1..12} S_m', 'Var(S) = Σ_{m=1..12} Var(S_m)', { uk: 'норма_m = середнє місяця m за всі роки;  аномалія = x − норма_m', en: 'normal_m = mean of month m over all years;  anomaly = x − normal_m' }],
+    formula: [
+      'S = Σ_{m=1..12} S_m',
+      'Var(S) = Σ_m Var(S_m) + Σ_{g≠h} Cov(S_g, S_h)',
+      { uk: 'Cov(S_g, S_h) = [K_gh + 4 Σ_j R_jg · R_jh − n(n+1)²] / 3', en: 'Cov(S_g, S_h) = [K_gh + 4 Σ_j R_jg · R_jh − n(n+1)²] / 3' },
+      { uk: 'норма_m = середнє місяця m за всі роки;  аномалія = x − норма_m', en: 'normal_m = mean of month m over all years;  anomaly = x − normal_m' },
+    ],
+    symbols: {
+      uk: 'K_gh — пари років, у яких місяці g і h зсунулися в один бік (+1) чи в різні (−1); R_jg — місце року j серед років місяця g; n — кількість років.',
+      en: 'K_gh counts the pairs of years in which months g and h moved the same way (+1) or opposite ways (−1); R_jg is the rank of year j among the years of month g; n is the number of years.',
+    },
     values: { uk: 'Читається так само, як звичайний тест: Z і p.', en: 'Read it like the ordinary test: Z and p.' },
     where: { uk: 'Аналіз: вигляд «Місяці» й «Дні» (сезонний тест), вигляд «Сезонний цикл».', en: 'Analysis: the "Months" and "Days" views (seasonal test), the "Seasonal cycle" view.' },
   },
@@ -115,7 +131,7 @@ export const glossary: Term[] = [
       'C = 1,96 · √Var(S)',
       { uk: 'нижня межа — нахил № (N − C) / 2, верхня — № (N + C) / 2 + 1', en: 'lower limit: slope no. (N − C) / 2, upper: no. (N + C) / 2 + 1' },
     ],
-    symbols: { uk: 'N — кількість нахилів (пар років), Var(S) — з тесту Манна-Кендалла.', en: 'N is the number of slopes (pairs of years), Var(S) comes from the Mann-Kendall test.' },
+    symbols: { uk: 'N — кількість нахилів (пар років), Var(S) — з тесту Манна-Кендалла, з поправкою на схожість сусідніх років (Var*(S)).', en: 'N is the number of slopes (pairs of years), Var(S) comes from the Mann-Kendall test, corrected for alike neighbouring years (Var*(S)).' },
     values: { uk: 'Якщо інтервал не містить нуля (обидві межі одного знака), тренд значущий. Що вужчий інтервал, то точніше відома швидкість.', en: 'If the interval excludes zero (both limits have the same sign), the trend is significant. The narrower it is, the better the speed is known.' },
     example: { uk: '+0,2 … +0,4 °C за 10 років: майже напевно теплішає, найімовірніше на 0,3.', en: '+0.2 … +0.4 °C per decade: almost certainly warming, most likely by 0.3.' },
     where: { uk: 'Аналіз: інтервал біля швидкості тренду; «Як це рахується».', en: 'Analysis: the interval next to the trend speed; "How it is computed".' },
@@ -124,10 +140,7 @@ export const glossary: Term[] = [
     id: 'pvalue',
     group: 'stats',
     term: { uk: 'p-value і значущість', en: 'p-value and significance' },
-    text: {
-      uk: 'p — імовірність побачити такий самий або сильніший тренд, якби насправді жодного тренду не було. Тренд називають значущим, якщо його дуже важко пояснити випадковими коливаннями.',
-      en: 'p is the chance of seeing a trend this strong or stronger if there were really no trend at all. A trend is called significant when random ups and downs can hardly explain it.',
-    },
+    text: P_VALUE,
     formula: ['p = P(|Z| ≥ |z|  |  β = 0)'],
     values: {
       uk: 'p < 0,01 — дуже переконливо (зелений); p < 0,05 — значущо, стандартний поріг; 0,05–0,1 — слабкий натяк (жовтий); p > 0,1 — може бути випадковістю (сірий).',
@@ -144,8 +157,17 @@ export const glossary: Term[] = [
       uk: 'Класична пряма тренду: така, для якої сума квадратів відхилень точок найменша. t-тест перевіряє, чи її нахил відрізняється від нуля. Показуємо поруч із Манном-Кендаллом для порівняння.',
       en: 'The classic trend line: the one with the smallest sum of squared deviations. The t-test checks whether its slope differs from zero. Shown next to Mann-Kendall for comparison.',
     },
-    formula: ['b = Σ (t_i − t̄)(x_i − x̄) / Σ (t_i − t̄)²', 't = b / SE(b),  SE(b) = √[ Σ e_i² / (n − 2) / Σ (t_i − t̄)² ]', 'R² = 1 − Σ e_i² / Σ (x_i − x̄)²'],
-    symbols: { uk: 'e_i — відхилення року від прямої, x̄ і t̄ — середні.', en: 'e_i is a year’s deviation from the line, x̄ and t̄ are means.' },
+    formula: [
+      'b = Σ (t_i − t̄)(x_i − x̄) / Σ (t_i − t̄)²',
+      'SE(b) = √[ Σ e_i² / (n − 2) / Σ (t_i − t̄)² ]',
+      'n_eff = n · (1 − φ) / (1 + φ);  SE*(b) = SE(b) · √[(n − 2) / (n_eff − 2)]',
+      't = b / SE*(b), n_eff − 2',
+      'R² = 1 − Σ e_i² / Σ (x_i − x̄)²',
+    ],
+    symbols: {
+      uk: 'e_i — відхилення року від прямої, x̄ і t̄ — середні; φ — автокореляція відхилень (від 0 до 0,95); n_eff — скільки незалежних років «варті» ці роки (Сантер та ін. 2000).',
+      en: 'e_i is a year’s deviation from the line, x̄ and t̄ are means; φ the autocorrelation of the deviations (0 to 0.95); n_eff how many independent years these years are worth (Santer et al. 2000).',
+    },
     values: { uk: 'R² від 0 до 1: частка розкиду, яку пояснює пряма. R² = 0,6 — тренд помітний; R² = 0,05 — роки стрибають сильніше, ніж росте тренд.', en: 'R² from 0 to 1: the share of the spread the line explains. R² = 0.6: a clear trend; R² = 0.05: the years jump more than the trend grows.' },
     where: { uk: 'Аналіз → «Як це рахується».', en: 'Analysis → "How it is computed".' },
   },
@@ -158,20 +180,23 @@ export const glossary: Term[] = [
       en: 'How much each year resembles the one before. If a warm year is usually followed by a warm one, the data "remember" the past and hold less independent information than it seems.',
     },
     formula: ['φ = Σ e_t · e_{t−1} / Σ e_t²'],
-    values: { uk: 'φ ≈ 0 — роки незалежні; φ = 0,3–0,5 — помітна «пам’ять»; φ близько 1 — роки майже повторюють один одного.', en: 'φ ≈ 0: independent years; φ = 0.3-0.5: noticeable "memory"; φ close to 1: years nearly repeat each other.' },
-    where: { uk: 'Аналіз → «Скільки ще років треба».', en: 'Analysis → "Years still needed".' },
+    values: { uk: 'φ ≈ 0 — роки незалежні; φ = 0,3–0,5 — помітна «пам’ять»; φ близько 1 — роки майже повторюють один одного. Тести тренду, довірчий інтервал і смуга враховують φ: що вона більша, то обережніший висновок.', en: 'φ ≈ 0: independent years; φ = 0.3-0.5: noticeable "memory"; φ close to 1: years nearly repeat each other. The trend tests, the confidence interval and the band allow for φ: the larger it is, the more cautious the conclusion.' },
+    where: { uk: 'Аналіз → «Як це рахується»: тест Манна-Кендалла, пряма, «Скільки ще років треба».', en: 'Analysis → "How it is computed": the Mann-Kendall test, the straight line, "Years still needed".' },
   },
   {
     id: 'yearsneeded',
     group: 'stats',
     term: { uk: 'Скільки ще років треба', en: 'Years still needed' },
     text: {
-      uk: 'Оцінка Вейтерхеда та ін. (1998): скільки років даних потрібно, щоб тренд такої сили на такому шумі став помітним. Що слабший тренд і що більше скачуть роки, то довше чекати.',
-      en: 'The Weatherhead et al. (1998) estimate of how many years of data a trend this strong needs to stand out from this much noise. The weaker the trend and the jumpier the years, the longer the wait.',
+      uk: 'Оцінка Вейтерхеда та ін. (1998): після скількох років даних тренд такої сили на такому шумі найімовірніше (приблизно 9 разів із 10) стане помітним. Що слабший тренд і що більше скачуть роки, то довше чекати.',
+      en: 'The Weatherhead et al. (1998) estimate of after how many years of data a trend this strong would most likely (about 9 times in 10) stand out from this much noise. The weaker the trend and the jumpier the years, the longer the wait.',
     },
-    formula: ['n* = [ 3,3 · σ / |ω| · √((1 + φ) / (1 − φ)) ]^(2/3)'],
-    symbols: { uk: 'σ — розкид років навколо тренду, ω — нахил за рік, φ — автокореляція.', en: 'σ is the spread of years around the trend, ω the slope per year, φ the autocorrelation.' },
-    example: { uk: 'σ = 0,5 °C, ω = 0,03 °C/рік, φ = 0,2: n* = (55 · 1,22)^(2/3) ≈ 17 років.', en: 'σ = 0.5 °C, ω = 0.03 °C/yr, φ = 0.2: n* = (55 · 1.22)^(2/3) ≈ 17 years.' },
+    formula: ['n* = [ 3,3 · √12 · σ / |ω| · √((1 + φ) / (1 − φ)) ]^(2/3)'],
+    symbols: {
+      uk: 'σ — розкид років навколо тренду, ω — нахил за рік, φ — автокореляція. Формулу виведено для місячних значень: розкид річних значень входить як √12 · σ (для місячних — просто σ).',
+      en: 'σ is the spread of years around the trend, ω the slope per year, φ the autocorrelation. The formula is derived for monthly values: the spread of yearly values enters as √12 · σ (for monthly values, σ itself).',
+    },
+    example: { uk: 'σ = 0,5 °C, ω = 0,03 °C/рік, φ = 0,2: n* = (190,5 · 1,22)^(2/3) ≈ 38 років.', en: 'σ = 0.5 °C, ω = 0.03 °C/yr, φ = 0.2: n* = (190.5 · 1.22)^(2/3) ≈ 38 years.' },
     where: { uk: 'Аналіз → «Як це рахується».', en: 'Analysis → "How it is computed".' },
   },
   {
@@ -182,7 +207,7 @@ export const glossary: Term[] = [
       uk: 'Сіра смуга навколо лінії тренду: де за цим трендом мав би опинитися окремий рік. Рік поза смугою — справді незвичайний.',
       en: 'The grey band around the trend line: where a single year should fall under this trend. A year outside it is truly unusual.',
     },
-    formula: ['x̂(t) = a + β·t ± t_{0,975} · s · √(1 + 1/n + (t − t̄)² / S_tt)'],
+    formula: ['x̂(t) = a + β·t ± t_{0,975; n_eff−2} · s · √(1 + (1/n + (t − t̄)² / S_tt) · (n − 2) / (n_eff − 2))'],
     values: { uk: 'У смузі лежать ≈ 95 % окремих років. Смуга ширшає до країв періоду: там тренд відомий гірше.', en: 'About 95% of single years fall inside. The band widens towards the ends of the period, where the trend is known less well.' },
     where: { uk: 'Аналіз: графік за роками.', en: 'Analysis: the yearly chart.' },
   },

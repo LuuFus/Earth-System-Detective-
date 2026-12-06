@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { laterHigherShare, monthDepartures, rankOf, valueOf, yearFacts } from '../../analysis/facts';
+import { AHEAD, aheadBlock, isDry, type AheadBlock } from '../../analysis/ahead';
+import { compareLevels, laterHigherShare, monthDepartures, rankOf, valueOf, yearFacts } from '../../analysis/facts';
 import type { Region, Season } from '../../analysis/series';
 import { countryRegion, hasSeasons, regionBox, regionCentre, resolutionsFor } from '../../analysis/series';
-import { trendStats, verdict, yearsStillNeeded, type Point, type TrendStats } from '../../analysis/stats';
+import { ALPHA, SHORT_YEARS, slopeDifferenceP, trendStats, verdict, yearsStillNeeded, type Point, type TrendStats } from '../../analysis/stats';
 import type { Case } from '../../data/cases';
 import { cityPlace, cityRegion, findCities, fold, type WorldCity } from '../../data/cities';
 import { searchCities } from '../../data/city';
 import { aliasOptions, countryIndex, findCountry } from '../../data/countryNames';
 import { countryAt, countryName, loadCountries, type GeoCountry } from '../../data/geo';
+import { P_VALUE } from '../../data/glossary';
 import type { LiveManifest } from '../../data/live';
 import { variableById, variables, type Variable, type VariableId } from '../../data/variables';
 import type { AnalysisState, RegionResult } from '../../hooks/useAnalysis';
@@ -72,8 +74,6 @@ type Props = {
 };
 
 const RADII = [0, 250, 500, 1000];
-/** Years the trend is carried on after the period, when asked for. */
-const AHEAD = 10;
 const SEASONS: Season[] = ['year', 'djf', 'mam', 'jja', 'son'];
 const MIN_W = 340;
 
@@ -97,6 +97,31 @@ function smart(lang: 'uk' | 'en', v: number): string {
   const m = Math.abs(v);
   return numberFormat(lang, m >= 100 ? 0 : m >= 0.1 ? 1 : m >= 0.01 ? 2 : 3, false)(m);
 }
+
+/** A formatted number with no digit other than zero: it rounds to zero at the precision shown. */
+const showsZero = (text: string) => !/[1-9]/.test(text);
+
+/**
+ * A steady change whose rate rounds to zero even at three decimals (a median slope of exactly 0,
+ * as when many values tie): the test sees a drift, but there is no measurable rate to report.
+ */
+const noRate = (stats: TrendStats | null) => !!stats && verdict(stats) === 'significant' && showsZero(numberFormat('en', 3, false)(Math.abs(stats.sen * 10)));
+
+/** A remark in brackets, put before the sentence's last full stop. */
+const withShort = (sentence: string, remark: string) => (remark && sentence.endsWith('.') ? `${sentence.slice(0, -1)}${remark}.` : sentence + remark);
+
+/** A period this short that a verdict is given but year-to-year swings dominate it. */
+const shortWindow = (stats: TrendStats | null) => !!stats && verdict(stats) !== 'insufficient' && stats.years < SHORT_YEARS;
+
+/** Means over the period differ by less than the data can tell: the larger of its step and half the SE of the difference. */
+const levelsOf = (rows: RegionResult[], step?: number) =>
+  rows.length === 2
+    ? compareLevels(
+        rows[0].points.map((q) => q.y),
+        rows[1].points.map((q) => q.y),
+        step,
+      )
+    : null;
 
 const DETAIL_KEY = 'analysis-detail';
 const TIP_KEY = 'analysis-tip-seen';
@@ -171,9 +196,29 @@ export function AnalysisDrawer(p: Props) {
   const cycle = view === 'cycle' && withMonths.length > 0;
   const seasonResult = withMonths.find((r) => r.slot === seasonSlot) ?? withMonths[0];
   const monthUnit = seasonResult?.series?.monthUnit?.[lang] ?? variable.unit[lang];
-  const anySignificant = results.some((r) => r.stats && verdict(r.stats) === 'significant');
+  // Whether each region's line may be carried on past the period, and why not (analysis/ahead.ts).
+  const aheadYears = cycle ? 1 : AHEAD;
+  const blocks = annual
+    .filter((r) => r.series)
+    .map((r) => ({ slot: r.slot, name: regionName(r.region, lang), years: r.stats?.years ?? 0, block: aheadBlock(variable, r.stats, r.points, p.to, aheadYears) }));
+  const blockOf = (slot: 'A' | 'B') => blocks.find((b) => b.slot === slot)?.block ?? 'weak';
+  const canAhead = blocks.some((b) => b.block === null);
   const views: ChartView[] = [...resolutionsFor(variable), ...(withMonths.length || resolutionsFor(variable).includes('month') ? (['cycle'] as const) : [])];
-  const showAhead = ahead && anySignificant;
+  const showAhead = ahead && canAhead;
+  const seasonAhead = showAhead && !!seasonResult && blockOf(seasonResult.slot) === null;
+  const whyNot = (b: AheadBlock, years: number) =>
+    b === 'turning' ? (variable.noExtrapolate?.[lang] ?? '') : b === 'short' ? a.aheadWhy.short(years) : b === 'bound' ? a.aheadWhy.bound(aheadYears) : a.aheadWhy[b];
+  // One line per reason; the regions are named when they differ.
+  const aheadNotes = (() => {
+    const off = blocks.filter((b): b is typeof b & { block: AheadBlock } => b.block !== null).map((b) => ({ ...b, text: whyNot(b.block, b.years) }));
+    const texts = [...new Set(off.map((o) => o.text))];
+    return texts.map((text) => {
+      const who = off.filter((o) => o.text === text);
+      return blocks.length > 1 && (texts.length > 1 || who.length < blocks.length) ? `${who.map((o) => `${o.slot} (${o.name})`).join(', ')}: ${text}` : text;
+    });
+  })();
+  // Rain in a desert: the series has known jumps there.
+  const dry = variable.dry ? annual.filter((r) => r.series && isDry(variable, r.points)).map((r) => regionName(r.region, lang)) : [];
 
   const title = cycle && seasonResult ? `${variable.name[lang]}, ${regionName(seasonResult.region, lang)}, ${a.views.cycle.toLowerCase()} ${p.from}-${p.to}` : `${variable.name[lang]}, ${p.from}-${p.to}`;
   const isPicked = (r: Region | null) => !!r && r.kind === 'point' && !r.name;
@@ -181,13 +226,16 @@ export function AnalysisDrawer(p: Props) {
   const fileBase = `${p.chartVariable}-${p.from}-${p.to}${view !== 'year' ? `-${view}` : ''}`;
   const pointCell = p.chartVariable === 'gistemp' && [p.regionA, p.regionB].some((r) => r?.kind === 'point');
 
-  // "Changes N times as fast" only means something when both changes are real.
+  // "Changes N times as fast" only means something when both changes are real and the two rates
+  // really differ: the slope difference z test, with the standard errors that allow for alike years.
   const comparison = (() => {
     const [ra, rb] = annual;
     if (!ra?.stats || !rb?.stats || verdict(ra.stats) !== 'significant' || verdict(rb.stats) !== 'significant') return null;
+    if (noRate(ra.stats) || noRate(rb.stats)) return null;
     const na = regionName(ra.region, lang);
     const nb = regionName(rb.region, lang);
     if (Math.sign(ra.stats.sen) !== Math.sign(rb.stats.sen)) return a.opposite(na, nb);
+    if (slopeDifferenceP(ra.stats, rb.stats) >= ALPHA) return a.sameRate(na, nb);
     const [fast, slow, nf, ns] = Math.abs(ra.stats.sen) >= Math.abs(rb.stats.sen) ? [ra.stats, rb.stats, na, nb] : [rb.stats, ra.stats, nb, na];
     if (Math.abs(slow.sen) < 1e-9) return null;
     const k = Math.abs(fast.sen / slow.sen);
@@ -424,6 +472,11 @@ export function AnalysisDrawer(p: Props) {
             {ready && variable.seriesNote && <p className="note note--source">{variable.seriesNote[lang]}</p>}
             {ready && p.analysis.fallback && <p className="note note--source">{p.analysis.fallback[lang]}</p>}
             {ready && pointCell && <p className="note note--source">{a.cellNote}</p>}
+            {ready && p.yearMode === 'period' && variable.dry && dry.length > 0 && (
+              <p className="note note--source" role="note">
+                {dry.join(', ')}: {variable.dry.note[lang]}
+              </p>
+            )}
 
             {ready && hasSeasons(variable) && p.season !== 'year' && <p className="note note--source">{a.seasonOnly(a.seasons[p.season].toLowerCase())}</p>}
             {ready && p.yearMode === 'years' && (
@@ -437,6 +490,7 @@ export function AnalysisDrawer(p: Props) {
                   ref={chartRef}
                   series={annual.filter((r) => r.series).map((r) => ({ id: r.slot, name: regionName(r.region, lang), points: r.points, stats: r.stats }))}
                   unit={variable.unit[lang]}
+                  csvUnit={variable.anomaly ? a.anomalyUnit : undefined}
                   from={p.from}
                   to={p.to}
                   resolution="year"
@@ -465,7 +519,7 @@ export function AnalysisDrawer(p: Props) {
               <>
                 <Summary results={annual} from={p.from} to={p.to} variable={variable} season={hasSeasons(variable) && p.season !== 'year' ? a.seasons[p.season].toLowerCase() : null} />
                 <AnalysisStat results={annual} unit={variable.unit[lang]} name={variable.name[lang]} />
-                <Levels results={annual} from={p.from} to={p.to} unit={variable.unit[lang]} />
+                <Levels results={annual} from={p.from} to={p.to} unit={variable.unit[lang]} variable={variable} />
 
                 {views.length > 1 && (
                   <div className="drawer__row drawer__row--views">
@@ -498,18 +552,20 @@ export function AnalysisDrawer(p: Props) {
                       to={p.to}
                       unit={monthUnit}
                       format={fmtValue}
-                      forecast={showAhead}
+                      forecast={seasonAhead}
                       bounds={variable.bounds}
+                      ratio={variable.ratio}
                       labels={{ months: a.monthsShort, mean: a.seasonMean, expected: a.seasonExpected, noData: a.noData, hint: a.seasonHint }}
                     />
-                    <p className="note">{showAhead ? a.seasonNote(p.to + 1) : a.seasonNotePlain}</p>
+                    <p className="note">{seasonAhead ? a.seasonNote(p.to + 1) : a.seasonNotePlain}</p>
                   </>
                 ) : (
                   <>
                     <Chart
                       ref={chartRef}
-                      series={results.filter((r) => r.series).map((r) => ({ id: r.slot, name: regionName(r.region, lang), points: r.points, stats: r.stats }))}
+                      series={results.filter((r) => r.series).map((r) => ({ id: r.slot, name: regionName(r.region, lang), points: r.points, stats: r.stats, ahead: blockOf(r.slot) === null }))}
                       unit={unit}
+                      csvUnit={variable.anomaly ? a.anomalyUnit : undefined}
                       from={p.from}
                       to={p.to}
                       resolution={view === 'cycle' ? 'year' : view}
@@ -561,12 +617,20 @@ export function AnalysisDrawer(p: Props) {
                     )}
                   </>
                 )}
-                {(view === 'year' || cycle) && anySignificant && (
+                {(view === 'year' || cycle) && canAhead && (
                   <label className="check drawer__ahead">
                     <input type="checkbox" checked={ahead} onChange={(e) => setAhead(e.target.checked)} />
-                    <span>{a.aheadToggle(cycle ? 1 : AHEAD)}</span>
+                    <span>{a.aheadToggle(aheadYears)}</span>
                   </label>
                 )}
+                {(view === 'year' || cycle) &&
+                  aheadNotes.length > 0 &&
+                  (!canAhead || showAhead) &&
+                  [...(canAhead ? [] : [a.aheadOff]), ...aheadNotes].map((n) => (
+                    <p key={n} className="note">
+                      {n}
+                    </p>
+                  ))}
                 {results.map((r) => (
                   <Verdict
                     key={r.slot}
@@ -792,9 +856,10 @@ function YearsPicker({
   const [min, max] = range;
   const all: number[] = [];
   for (let y = min; y <= max; y++) all.push(y);
-  // Shortcuts that fit the years this variable has.
+  // Shortcuts that fit the years this variable has. None shorter than 20 years: a shorter window
+  // is dominated by year-to-year swings (see SHORT_YEARS).
   const quick: [string, number][] = [
-    ...([10, 30] as const).filter((n) => max - n + 1 > min).map((n): [string, number] => [t.last(n), max - n + 1]),
+    ...([SHORT_YEARS, 30] as const).filter((n) => max - n + 1 > min).map((n): [string, number] => [t.last(n), max - n + 1]),
     [t.all, min],
   ];
   return (
@@ -916,24 +981,30 @@ function Answer({ results, from, to, variable }: { results: RegionResult[]; from
   const lines = rows.map((r) => {
     const name = regionName(r.region, lang);
     const k = verdict(r.stats);
+    // Only N years: say so, the rate of a short window is mostly year-to-year swings.
+    const short = shortWindow(r.stats) ? t.short(r.stats!.years) : '';
+    if (k === 'significant' && r.stats && noRate(r.stats)) return { slot: r.slot, text: withShort(t.noRate(name, from, to), short) };
     if (k === 'significant' && r.stats) {
       const rate = r.stats.sen * 10;
       const words = variable.change ? (rate > 0 ? variable.change.up : variable.change.down)[lang] : rate > 0 ? t.rose : t.fell;
-      return { slot: r.slot, text: t.steady(name, from, to, words, `${smart(lang, rate)} ${unit}`) };
+      return { slot: r.slot, text: withShort(t.steady(name, from, to, words, `${smart(lang, rate)} ${unit}`), short) };
     }
-    return { slot: r.slot, text: k === 'weak' ? t.unsteady(name, from, to) : t.few(name) };
+    return { slot: r.slot, text: k === 'weak' ? withShort(t.unsteady(name, from, to), short) : t.few(name) };
   });
-  // How the two differ on average over the years shown.
+  // How the two differ on average over the years shown. Anomalies are departures from each
+  // place's own normal: they tell which place warmed more, never which one is warmer.
   let levels: string | null = null;
-  if (rows.length === 2) {
-    const means = rows.map((r) => {
-      const v = r.points.map((q) => q.y).filter(Number.isFinite);
-      return v.length ? v.reduce((x, y) => x + y, 0) / v.length : NaN;
-    });
-    if (means.every(Number.isFinite) && Math.abs(means[0] - means[1]) > 1e-9) {
-      const [hi, lo] = means[0] > means[1] ? [rows[0], rows[1]] : [rows[1], rows[0]];
+  const d = levelsOf(rows, variable.step);
+  if (d) {
+    const [na, nb] = rows.map((r) => regionName(r.region, lang));
+    const signed = numberFormat(lang, Math.max(Math.abs(d.meanA), Math.abs(d.meanB)) >= 10 ? 1 : 2);
+    const v = (x: number) => `${signed(x)} ${unit}`;
+    const aHigher = d.diff > 0;
+    const [hi, lo, mHi, mLo] = aHigher ? [na, nb, d.meanA, d.meanB] : [nb, na, d.meanB, d.meanA];
+    if (variable.anomaly) levels = d.same ? t.levelsAnomalySame(na, nb, v(d.meanA), v(d.meanB)) : t.levelsAnomaly(hi, lo, v(mHi), v(mLo), mHi > 0);
+    else {
       const up = (variable.more ?? { up: { uk: 'більше', en: 'more' } }).up[lang];
-      levels = t.levels(regionName(hi.region, lang), regionName(lo.region, lang), `${smart(lang, means[0] - means[1])} ${unit}`, up);
+      levels = d.same ? t.levelsSame(na, nb, `${smart(lang, d.diff)} ${unit}`) : t.levels(hi, lo, `${smart(lang, d.diff)} ${unit}`, up);
     }
   }
   return (
@@ -976,10 +1047,13 @@ function Summary({ results, from, to, variable, season }: { results: RegionResul
         a.summary.extremes(f.max.x, v(f.max.y), f.min.x, v(f.min.y), v(f.mean)),
       ];
       const k = verdict(r.stats);
-      if (k === 'significant' && r.stats) {
+      if (k === 'significant' && r.stats && noRate(r.stats)) lines.push(a.summary.noRate);
+      else if (k === 'significant' && r.stats) {
         const share = laterHigherShare(r.stats);
         const rate = r.stats.sen * 10;
-        lines.push(a.summary.steady(rate > 0, `${formats(lang, [rate]).plain(Math.abs(rate))} ${unit}`, share === null ? null : Math.round(share * 100)));
+        const shown = formats(lang, [rate]).plain(Math.abs(rate));
+        // Finer than the list's format for a small rate (0,004 not 0,00).
+        lines.push(a.summary.steady(rate > 0, `${showsZero(shown) ? smart(lang, rate) : shown} ${unit}`, share === null ? null : Math.round(share * 100)));
       } else if (k === 'weak') lines.push(a.summary.unsteady(f.first.x, f.last.x));
       else lines.push(a.summary.few(f.n));
       return { slot: r.slot, name, lines };
@@ -1031,7 +1105,7 @@ function YearsResult({
   const unit = variable.unit[lang];
   const rows = results.filter((r) => r.series);
   if (!rows.length || !years.length) return null;
-  const anomaly = variable.id === 'gistemp';
+  const anomaly = !!variable.anomaly;
 
   const sides = rows.map((r) => {
     const pts = r.series!.points.filter((q) => Number.isFinite(q.y));
@@ -1073,12 +1147,21 @@ function YearsResult({
   }
   if (sides.length === 2) {
     const up = (variable.more ?? { up: { uk: 'більше', en: 'more' } }).up[lang];
+    const [na, nb] = sides.map((x) => regionName(x.r.region, lang));
+    // Below the data's own step, or 1% of the usual spread of the years, there is no difference to tell.
+    const spread = Math.max(0, ...sides.map((x) => (x.f ? x.f.max.y - x.f.min.y : 0)));
+    const tolerance = Math.max(variable.step ?? 0, spread * 0.01, 1e-9);
     for (const y of years) {
       const va = valueOf(sides[0].pts, y);
       const vb = valueOf(sides[1].pts, y);
-      if (!Number.isFinite(va) || !Number.isFinite(vb) || va === vb) continue;
-      const [hiS, loS] = va > vb ? [sides[0], sides[1]] : [sides[1], sides[0]];
-      lines.push(t.twoPlaces(y, regionName(hiS.r.region, lang), regionName(loS.r.region, lang), `${plain(Math.abs(va - vb))} ${unit}`, up));
+      if (!Number.isFinite(va) || !Number.isFinite(vb)) continue;
+      if (Math.abs(va - vb) < tolerance) lines.push(t.twoPlacesSame(y, na, nb));
+      // Anomalies: each place against its own normal, never "warmer than".
+      else if (anomaly) lines.push(t.twoPlacesAnomaly(y, na, nb, v(va), v(vb)));
+      else {
+        const [hiS, loS] = va > vb ? [sides[0], sides[1]] : [sides[1], sides[0]];
+        lines.push(t.twoPlaces(y, regionName(hiS.r.region, lang), regionName(loS.r.region, lang), `${plain(Math.abs(va - vb))} ${unit}`, up));
+      }
     }
   }
 
@@ -1214,23 +1297,29 @@ function Verdict({
   const a = useStudio().analysis;
   const v = verdict(stats);
   const still = yearsStillNeeded(stats);
+  // A steady drift whose rate is zero at the precision of the data: no "steady change" to report.
+  const zero = noRate(stats);
+  // The shared precision of the rates, or a finer one for a small rate it would show as 0,0.
+  const own = stats ? numberFormat(lang, Math.min(3, Math.max(1, digitsFor(stats.sen * 10)))) : fmtRate;
+  const fr = stats && showsZero(fmtRate(stats.sen * 10)) ? own : fmtRate;
   return (
-    <section className={`verdict verdict--${v}`} aria-label={`${slot}: ${name}`}>
+    <section className={`verdict verdict--${zero ? 'weak' : v}`} aria-label={`${slot}: ${name}`}>
       <p className="verdict__head">
         <span className={`region__pin region__pin--${slot.toLowerCase()}`} aria-hidden="true">
           {slot}
         </span>
         <span className="verdict__light" aria-hidden="true" />
-        <strong>{a.verdict[v]}</strong>
+        <strong>{zero ? a.noRate : a.verdict[v]}</strong>
         <button type="button" className="icon-btn icon-btn--bare icon-btn--small verdict__why" aria-label={a.why} title={a.why} onClick={onWhy}>
           <Icon name="info" size={16} />
         </button>
       </p>
-      <p className="verdict__plain">{a.verdictPlain[v]}</p>
-      {stats && v === 'significant' && (
+      <p className="verdict__plain">{zero ? a.noRatePlain : a.verdictPlain[v]}</p>
+      {stats && shortWindow(stats) && <p className="verdict__detail">{a.shortWindow(stats.years)}</p>}
+      {stats && v === 'significant' && !zero && (
         <p className="verdict__rate">
           <span className="verdict__rate-label">{a.rateLabel}: </span>
-          {a.rate(fmtRate(stats.sen * 10), perDecade, fmtRate(stats.sen), unit)}
+          {a.rate(fr(stats.sen * 10), perDecade, fr(stats.sen), unit)}
         </p>
       )}
       {v === 'insufficient' && still !== null && <p className="verdict__detail">{a.needMin(still)}</p>}
@@ -1239,14 +1328,14 @@ function Verdict({
         <details className="verdict__more">
           <summary>{a.expert}</summary>
           <p className="verdict__detail">
-            {a.rateLabel}: {a.rate(fmtRate(stats.sen * 10), perDecade, fmtRate(stats.sen), unit)}
+            {a.rateLabel}: {a.rate(fr(stats.sen * 10), perDecade, fr(stats.sen), unit)}
           </p>
-          <p className="verdict__detail">{a.ci(fmtRate(stats.senLow * 10), fmtRate(stats.senHigh * 10))}</p>
+          <p className="verdict__detail">{a.ci(fr(stats.senLow * 10), fr(stats.senHigh * 10))}</p>
           <p className="verdict__detail">
             {stats.seasonal ? a.testsSeasonal(formatP(stats.mkP, lang), formatP(stats.olsP, lang), stats.n, stats.years) : a.tests(formatP(stats.mkP, lang), formatP(stats.olsP, lang), stats.n)}
           </p>
-          <p className="verdict__detail">{a.pExplained}</p>
-          {v === 'significant' && stats.yearsNeeded && <p className="verdict__detail">{a.detectable(Math.ceil(stats.yearsNeeded))}</p>}
+          <p className="verdict__detail">{a.pExplained(P_VALUE[lang])}</p>
+          {v === 'significant' && !zero && stats.yearsNeeded && <p className="verdict__detail">{a.detectable(Math.ceil(stats.yearsNeeded))}</p>}
         </details>
       )}
     </section>
@@ -1293,23 +1382,26 @@ function AnalysisStat({ results, unit, name }: { results: RegionResult[]; unit: 
   );
 }
 
-/** How the two regions differ on average over the period, in one plain sentence. */
-function Levels({ results, from, to, unit }: { results: RegionResult[]; from: number; to: number; unit: string }) {
+/**
+ * How the two regions differ on average over the period, in one plain sentence: "about the same"
+ * below what the data can tell; for anomalies, which place moved further from its own normal.
+ */
+function Levels({ results, from, to, unit, variable }: { results: RegionResult[]; from: number; to: number; unit: string; variable: Variable }) {
   const { lang } = useI18n();
   const a = useStudio().analysis;
-  const means = results.map((r) => {
-    const v = r.points.map((q) => q.y).filter(Number.isFinite);
-    return { r, mean: v.length ? v.reduce((x, y) => x + y, 0) / v.length : NaN };
-  });
-  if (means.length < 2 || means.some((m) => !Number.isFinite(m.mean))) return null;
-  const [ma, mb] = means;
-  const big = Math.max(Math.abs(ma.mean), Math.abs(mb.mean), Math.abs(ma.mean - mb.mean));
+  const d = levelsOf(results, variable.step);
+  if (!d) return null;
+  const [na, nb] = results.map((r) => regionName(r.region, lang));
+  const big = Math.max(Math.abs(d.meanA), Math.abs(d.meanB), Math.abs(d.diff));
   const f = numberFormat(lang, Math.min(2, digitsFor(big || 0.1)), false);
-  const [hi, lo] = ma.mean >= mb.mean ? [ma, mb] : [mb, ma];
+  const s = numberFormat(lang, Math.min(2, digitsFor(big || 0.1)));
+  const fv = (x: number) => `${(variable.anomaly ? s : f)(x)} ${unit}`;
+  const [hi, mHi] = d.diff >= 0 ? [na, d.meanA] : [nb, d.meanB];
+  const gap = `${f(Math.abs(d.diff))} ${unit}`;
   return (
     <p className="compare-note compare-note--levels">
-      {a.levels(from, to, regionName(ma.r.region, lang), `${f(ma.mean)} ${unit}`, regionName(mb.r.region, lang), `${f(mb.mean)} ${unit}`)}{' '}
-      {Math.abs(hi.mean - lo.mean) > 1e-9 && a.levelsDiff(regionName(hi.r.region, lang), `${f(hi.mean - lo.mean)} ${unit}`)}
+      {(variable.anomaly ? a.levelsAnomaly : a.levels)(from, to, na, fv(d.meanA), nb, fv(d.meanB))}{' '}
+      {d.same ? a.levelsSame(gap) : variable.anomaly ? a.levelsDiffAnomaly(hi, gap, mHi > 0) : a.levelsDiff(hi, gap)}
     </p>
   );
 }

@@ -74,8 +74,12 @@ const T = {
       step1: 'Беремо кожну пару років, наприклад 2001 і 2015.',
       step2: 'Якщо пізніший рік більший — ставимо +1, якщо менший — −1, якщо однаковий — 0.',
       step3: 'Усе додаємо — виходить число S. Якщо зміни немає, плюсів і мінусів буде приблизно порівну, і S буде близько нуля.',
-      step4: 'Що далі S від нуля, то менше шансів, що це випадковість. Цей шанс називають p.',
+      step4: 'Що далі S від нуля, то менш імовірно отримати таке S, якби насправді зміни не було. Цю імовірність називають p.',
       step5: `Якщо p менше за 0,05 (5 шансів зі 100), кажемо: зміна стійка. А ще треба щонайменше ${MIN_YEARS} років вимірювань.`,
+      step6:
+        'Сусідні роки часто схожі: після теплого року частіше йде теплий. Тоді пар «угору» чи «вниз» може набратися багато й без жодної зміни. Тому розкид Var(S) збільшуємо: що більше схожі сусідні роки (r₁, після вилучення тренду), то він більший і то обережніший висновок (Хамед і Рао 1998, Юе і Ван 2004).',
+      r1: 'схожість сусідніх років r₁',
+      factor: 'поправка до Var(S)',
       example: 'Фермер 15 років записує врожай пшениці з гектара. Якщо майже в кожній парі років пізніший урожай більший, S буде великим, а p — крихітним: урожайність справді росте, а не просто стрибає від погоди.',
       pairs: 'пар порівняно',
       up: 'зросло (+1)',
@@ -86,7 +90,9 @@ const T = {
     seasonal: {
       title: '3. Як не сплутати пори року зі зміною',
       where: 'графік «Місяці» і «Дні»',
-      idea: 'Влітку завжди тепліше, ніж узимку — це пори року, а не зміна клімату. Тому січень порівнюємо лише з іншими січнями, липень — лише з липнями, і так для всіх 12 місяців. Потім результати 12 місяців додаємо. Для днів спершу рахуємо середнє кожного місяця: сусідні дні надто схожі один на одного.',
+      idea: 'Влітку завжди тепліше, ніж узимку — це пори року, а не зміна клімату. Тому січень порівнюємо лише з іншими січнями, липень — лише з липнями, і так для всіх 12 місяців. Потім результати 12 місяців додаємо. Але теплий рік часто теплий у багатьох місяцях одразу, тож 12 місяців — не 12 незалежних перевірок: до розкиду додаємо зв’язок між кожними двома місяцями (Гірш і Слек 1984). Для днів спершу рахуємо середнє кожного місяця: сусідні дні надто схожі один на одного.',
+      varIndependent: 'Var(S), якби місяці були незалежні',
+      varLinked: 'Var(S) зі зв’язком між місяцями',
       example: 'Кав’ярня влітку продає втричі більше морозива, ніж узимку, — це сезон, а не успіх бізнесу. Щоб побачити, чи справа йде вгору, липень порівнюють з минулими липнями.',
       active: 'Зараз увімкнено: графік показує місяці або дні.',
       inactive: 'Зараз не потрібне: графік показує роки.',
@@ -104,14 +110,17 @@ const T = {
     ols: {
       title: '5. Друга перевірка: пряма лінія',
       where: '«Подробиці для тих, хто знає статистику»',
-      idea: 'Ще один спосіб: провести пряму лінію якомога ближче до всіх точок і перевірити, чи вона нахилена. R² показує, яку частину стрибків пояснює ця лінія (від 0 до 1). Якщо обидва способи кажуть одне й те саме, висновку можна вірити більше.',
+      idea: 'Ще один спосіб: провести пряму лінію якомога ближче до всіх точок і перевірити, чи вона нахилена. R² показує, яку частину стрибків пояснює ця лінія (від 0 до 1). Якщо обидва способи кажуть одне й те саме, висновку можна вірити більше. Схожі сусідні роки несуть менше нової інформації, тому рахуємо, скільки незалежних років вони «варті» (n_eff, Сантер та ін. 2000), і з ним — похибку нахилу та p.',
       example: 'Як думка двох лікарів: якщо обидва незалежно ставлять той самий діагноз, йому віриш більше.',
       slope: 'нахил',
+      phi: 'схожість сусідніх років φ',
+      neff: 'незалежних років n_eff',
+      se: 'похибка нахилу · 10',
     },
     years: {
       title: '6. Скільки років треба спостерігати',
-      where: 'фраза «певності вистачить приблизно через N років»',
-      idea: 'Що слабша зміна ω і що сильніше значення стрибають від року до року (це «шум» σ), то довше треба спостерігати, щоб побачити зміну. φ показує, наскільки сусідні роки схожі між собою: тоді кожен новий рік дає менше нової інформації.',
+      where: 'фраза «таку зміну найімовірніше буде видно ще приблизно через N років»',
+      idea: 'Що слабша зміна ω і що сильніше значення стрибають від року до року (це «шум» σ), то довше треба спостерігати, щоб побачити зміну. φ показує, наскільки сусідні роки схожі між собою: тоді кожен новий рік дає менше нової інформації. N — це стільки років, після яких таку зміну найімовірніше (приблизно 9 разів із 10) буде видно. Формулу виведено для місячних значень, тож розкид річних значень входить як √12 · σ.',
       example: 'Як помітити, що авто почало їсти більше пального: якщо витрата щотижня скаче від 7 до 10 л на 100 км, а росте лише на 0,1 л на рік, записувати доведеться кілька років.',
       sigma: 'шум σ (наскільки стрибає)',
       phi: 'схожість сусідніх років φ',
@@ -122,7 +131,7 @@ const T = {
     band: {
       title: '7. Що буде далі, якщо все триватиме так само',
       where: 'світла смуга праворуч на графіку «Роки», коли ввімкнено «Показати, куди веде зміна»',
-      idea: 'Це не прогноз погоди, а просто продовження лінії. Смуга показує, куди найімовірніше потрапить окремий рік. Що далі в майбутнє, то вона ширша, бо ми менш певні.',
+      idea: 'Це не прогноз погоди, а просто продовження лінії. Смуга показує, куди найімовірніше потрапить окремий рік. Що далі в майбутнє, то вона ширша, бо ми менш певні; схожі сусідні роки (n_eff) роблять її ще ширшою. Лінію продовжуємо лише там, де зміна стійка і виміряна щонайменше за 20 років: з коротшого вікна вона надто часто промахується. Її не продовжуємо для озонової діри (вона перестала рости близько 2000 року), для опадів у пустелях і там, де пряма дійшла б до нуля.',
       example: 'Як планування бюджету: якщо рахунки за опалення щороку росли приблизно на 5%, наступного року вони, найімовірніше, будуть на 2–8% вищими, але не вдвічі.',
     },
     cycle: {
@@ -157,8 +166,12 @@ const T = {
       step1: 'Take every pair of years, for example 2001 and 2015.',
       step2: 'If the later year is bigger, write +1; if smaller, −1; if equal, 0.',
       step3: 'Add them all up: that is S. With no change there are about as many pluses as minuses, and S stays near zero.',
-      step4: 'The further S is from zero, the smaller the chance that it is luck. That chance is called p.',
+      step4: 'The further S is from zero, the less likely an S like that would be if nothing were really changing. That chance is called p.',
       step5: `If p is below 0.05 (5 chances in 100), we say the change is steady. It also needs at least ${MIN_YEARS} years of measurements.`,
+      step6:
+        'Neighbouring years are often alike: a warm year is more often followed by a warm one. Then many "up" or "down" pairs can pile up with no change at all. So the spread Var(S) is made larger: the more alike neighbouring years are (r₁, with the trend taken away), the larger it gets and the more cautious the conclusion (Hamed and Rao 1998, Yue and Wang 2004).',
+      r1: 'likeness of neighbouring years r₁',
+      factor: 'correction to Var(S)',
       example: 'A farmer writes down the wheat harvest per hectare for 15 years. If in almost every pair of years the later harvest is bigger, S is big and p is tiny: yields really are rising, not just jumping with the weather.',
       pairs: 'pairs compared',
       up: 'went up (+1)',
@@ -169,7 +182,9 @@ const T = {
     seasonal: {
       title: '3. Not mixing up the seasons with a change',
       where: 'the "Months" and "Days" charts',
-      idea: 'Summer is always warmer than winter: that is the seasons, not climate change. So January is compared only with other Januaries, July only with Julys, for all 12 months, and the 12 results are added up. Days are first turned into monthly averages, because neighbouring days are too alike.',
+      idea: 'Summer is always warmer than winter: that is the seasons, not climate change. So January is compared only with other Januaries, July only with Julys, for all 12 months, and the 12 results are added up. But a warm year is often warm in many months at once, so 12 months are not 12 independent checks: the link between every two months is added to the spread (Hirsch and Slack 1984). Days are first turned into monthly averages, because neighbouring days are too alike.',
+      varIndependent: 'Var(S) if the months were independent',
+      varLinked: 'Var(S) with the link between months',
       example: 'A café sells three times more ice cream in summer than in winter: that is the season, not a better business. To see whether things are going up, July is compared with past Julys.',
       active: 'In use now: the chart shows months or days.',
       inactive: 'Not needed now: the chart shows years.',
@@ -187,14 +202,17 @@ const T = {
     ols: {
       title: '5. A second check: a straight line',
       where: '"Details for those who know statistics"',
-      idea: 'Another way: draw the straight line that runs as close to all the points as possible and check whether it slopes. R² shows how much of the ups and downs the line explains (from 0 to 1). When both ways say the same thing, the conclusion is easier to trust.',
+      idea: 'Another way: draw the straight line that runs as close to all the points as possible and check whether it slopes. R² shows how much of the ups and downs the line explains (from 0 to 1). When both ways say the same thing, the conclusion is easier to trust. Alike neighbouring years bring less new information, so we work out how many independent years they are worth (n_eff, Santer et al. 2000) and use it for the slope\'s error and p.',
       example: 'Like two doctors: if both reach the same diagnosis on their own, you trust it more.',
       slope: 'slope',
+      phi: 'likeness of neighbouring years φ',
+      neff: 'independent years n_eff',
+      se: 'error of the slope · 10',
     },
     years: {
       title: '6. How many years you need to watch',
-      where: 'the phrase "it will be certain in about N years"',
-      idea: 'The weaker the change ω and the more the values jump from year to year (the "noise" σ), the longer you have to watch to see it. φ shows how alike neighbouring years are: then each new year brings less new information.',
+      where: 'the phrase "a change like this would most likely show up after about N more years"',
+      idea: 'The weaker the change ω and the more the values jump from year to year (the "noise" σ), the longer you have to watch to see it. φ shows how alike neighbouring years are: then each new year brings less new information. N is the number of years after which such a change would most likely (about 9 times in 10) show up. The formula is derived for monthly values, so the spread of yearly values enters as √12 · σ.',
       example: 'Like noticing a car has started to burn more fuel: if it jumps between 7 and 10 l per 100 km every week but rises only 0.1 l a year, you have to keep notes for several years.',
       sigma: 'noise σ (how much it jumps)',
       phi: 'likeness of neighbouring years φ',
@@ -205,7 +223,7 @@ const T = {
     band: {
       title: '7. What comes next if things go on the same way',
       where: 'the light band on the right of the "Years" chart, when "Show where the change leads" is on',
-      idea: 'This is not a weather forecast, just the line carried on. The band shows where a single year will most likely land. The further into the future, the wider it gets, because we are less sure.',
+      idea: 'This is not a weather forecast, just the line carried on. The band shows where a single year will most likely land. The further into the future, the wider it gets, because we are less sure; alike neighbouring years (n_eff) make it wider still. The line is carried on only where the change is steady and measured over at least 20 years: from a shorter window it overshoots too often. It is not carried on for the ozone hole (it stopped growing around 2000), for rain in deserts, or where the straight line would reach zero.',
       example: 'Like planning a budget: if heating bills rose by about 5% every year, next year they will most likely be 2-8% higher, not double.',
     },
     cycle: {
@@ -273,6 +291,7 @@ export function Methods({ results, unit, perDecade, view }: Props) {
               <li>{t.mk.step3}</li>
               <li>{t.mk.step4}</li>
               <li>{t.mk.step5}</li>
+              <li>{t.mk.step6}</li>
             </ol>
           </>
         }
@@ -285,7 +304,11 @@ export function Methods({ results, unit, perDecade, view }: Props) {
               Var(S) = <Frac top={<>n(n−1)(2n+5) − Σ t(t−1)(2t+5)</>} bottom="18" />
             </span>
             <span>
-              Z = <Frac top="S − 1" bottom="√Var(S)" /> {lang === 'uk' ? 'якщо' : 'if'} S &gt; 0;&nbsp; Z = <Frac top="S + 1" bottom="√Var(S)" /> {lang === 'uk' ? 'якщо' : 'if'} S &lt; 0
+              Var*(S) = Var(S) · [1 + 2 <BigSum sub="k=1" sup="n−1" /> (1 − k/n) · r<sub>1</sub>
+              <sup>k</sup>]
+            </span>
+            <span>
+              Z = <Frac top="S − 1" bottom="√Var*(S)" /> {lang === 'uk' ? 'якщо' : 'if'} S &gt; 0;&nbsp; Z = <Frac top="S + 1" bottom="√Var*(S)" /> {lang === 'uk' ? 'якщо' : 'if'} S &lt; 0
             </span>
             <span>p = 2 · [1 − Φ(|Z|)]</span>
           </>
@@ -306,6 +329,9 @@ export function Methods({ results, unit, perDecade, view }: Props) {
                   [t.mk.down, f(lang, s.pairsDown, 0)],
                   ['S', `${f(lang, s.pairsUp, 0)} − ${f(lang, s.pairsDown, 0)} = ${numberFormat(lang, 0)(s.mkS)}`],
                   ['Var(S)', f(lang, s.varS, 1)],
+                  ...(s.seasonal ? [] : ([[t.mk.r1, numberFormat(lang, 2, false)(s.ar1)]] as [string, string][])),
+                  [t.mk.factor, s.varS > 0 ? `× ${numberFormat(lang, 2, false)(s.varSAdj / s.varS)}` : '—'],
+                  ['Var*(S)', f(lang, s.varSAdj, 1)],
                   ['Z', numberFormat(lang, 2)(s.mkZ)],
                   ['p', formatP(s.mkP, lang)],
                 ]}
@@ -334,11 +360,29 @@ export function Methods({ results, unit, perDecade, view }: Props) {
               S = <BigSum sub="m=1" sup="12" /> S<sub>m</sub>
             </span>
             <span>
-              Var(S) = <BigSum sub="m=1" sup="12" /> Var(S<sub>m</sub>)
+              Var(S) = <BigSum sub="m=1" sup="12" /> Var(S<sub>m</sub>) + <BigSum sub="g≠h" /> Cov(S<sub>g</sub>, S<sub>h</sub>)
+            </span>
+            <span>
+              Cov(S<sub>g</sub>, S<sub>h</sub>) = <Frac top={<>K<sub>gh</sub> + 4 Σ<sub>j</sub> R<sub>jg</sub>R<sub>jh</sub> − n(n+1)²</>} bottom="3" />
             </span>
           </>
         }
-      />
+      >
+        {seasonalOn &&
+          withStats
+            .filter((r) => r.stats.seasonal)
+            .map((r) => (
+              <Yours
+                key={r.slot}
+                title={t.yours(r.slot, regionName(r.region, lang))}
+                rows={[
+                  [t.seasonal.varIndependent, f(lang, r.stats.varS, 1)],
+                  [t.seasonal.varLinked, f(lang, r.stats.varSAdj, 1)],
+                  ['p', formatP(r.stats.mkP, lang)],
+                ]}
+              />
+            ))}
+      </Method>
 
       <Method
         id="m-sen"
@@ -387,7 +431,13 @@ export function Methods({ results, unit, perDecade, view }: Props) {
               b = <Frac top={<>Σ (t<sub>i</sub> − t̄)(x<sub>i</sub> − x̄)</>} bottom={<>Σ (t<sub>i</sub> − t̄)²</>} />
             </span>
             <span>
-              t = <Frac top="b" bottom="SE(b)" />, SE(b) = √<span className="formula__over">Σ e<sub>i</sub>² / (n − 2) / Σ (t<sub>i</sub> − t̄)²</span>
+              SE(b) = √<span className="formula__over">Σ e<sub>i</sub>² / (n − 2) / Σ (t<sub>i</sub> − t̄)²</span>
+            </span>
+            <span>
+              n<sub>eff</sub> = n · <Frac top="1 − φ" bottom="1 + φ" />, SE*(b) = SE(b) · √<span className="formula__over">(n − 2) / (n<sub>eff</sub> − 2)</span>
+            </span>
+            <span>
+              t = <Frac top="b" bottom="SE*(b)" />, {lang === 'uk' ? 'ступенів свободи' : 'degrees of freedom'} n<sub>eff</sub> − 2
             </span>
             <span>
               R² = 1 − <Frac top={<>Σ e<sub>i</sub>²</>} bottom={<>Σ (x<sub>i</sub> − x̄)²</>} />
@@ -401,6 +451,9 @@ export function Methods({ results, unit, perDecade, view }: Props) {
             title={t.yours(r.slot, regionName(r.region, lang))}
             rows={[
               [`${t.ols.slope} · 10`, `${numberFormat(lang, Math.min(3, digitsFor(r.stats.olsSlope * 10)))(r.stats.olsSlope * 10)} ${perDecade}`],
+              [t.ols.phi, numberFormat(lang, 2)(r.stats.phi)],
+              [t.ols.neff, `${f(lang, r.stats.nEff, 1)} / ${r.stats.n}`],
+              [t.ols.se, `${numberFormat(lang, Math.min(3, digitsFor(r.stats.olsSe * 10)), false)(r.stats.olsSe * 10)} ${perDecade}`],
               ['t', numberFormat(lang, 2)(r.stats.olsT)],
               ['p', formatP(r.stats.olsP, lang)],
               ['R²', numberFormat(lang, 2, false)(r.stats.r2)],
@@ -416,9 +469,12 @@ export function Methods({ results, unit, perDecade, view }: Props) {
         example={t.years.example}
         idea={<p>{t.years.idea}</p>}
         formula={
-          <span>
-            n* = [ <Frac top={`${lang === 'uk' ? '3,3' : '3.3'} · σ`} bottom="|ω|" /> · √<span className="formula__over">(1 + φ) / (1 − φ)</span> ]<sup>2/3</sup>
-          </span>
+          <>
+            <span>
+              n* = [ <Frac top={`${lang === 'uk' ? '3,3' : '3.3'} · √12 · σ`} bottom="|ω|" /> · √<span className="formula__over">(1 + φ) / (1 − φ)</span> ]<sup>2/3</sup>
+            </span>
+            <span>{lang === 'uk' ? 'для місячних значень (графік «Місяці», «Дні») — σ без √12' : 'for monthly values (the "Months" and "Days" charts): σ without √12'}</span>
+          </>
         }
       >
         {withStats.map((r) => (
@@ -426,7 +482,7 @@ export function Methods({ results, unit, perDecade, view }: Props) {
             key={r.slot}
             title={t.yours(r.slot, regionName(r.region, lang))}
             rows={[
-              [t.years.sigma, `${f(lang, r.stats.residualSd)} ${unit}`],
+              [t.years.sigma, `${f(lang, r.stats.residualSd)} ${unit}${r.stats.seasonal ? '' : `; √12 · σ = ${f(lang, Math.sqrt(12) * r.stats.residualSd)} ${unit}`}`],
               [t.years.phi, numberFormat(lang, 2)(r.stats.phi)],
               [t.years.omega, `${numberFormat(lang, Math.min(4, digitsFor(r.stats.sen) + 1))(r.stats.sen)} ${unit}`],
               [t.years.need, r.stats.yearsNeeded ? f(lang, Math.ceil(r.stats.yearsNeeded), 0) : '—'],
@@ -444,7 +500,10 @@ export function Methods({ results, unit, perDecade, view }: Props) {
         idea={<p>{t.band.idea}</p>}
         formula={
           <span>
-            x̂(t) = a + β·t ± t<sub>{lang === 'uk' ? '0,975' : '0.975'}</sub> · s · √<span className="formula__over">1 + 1/n + (t − t̄)² / S<sub>tt</sub></span>
+            x̂(t) = a + β·t ± t<sub>{lang === 'uk' ? '0,975' : '0.975'}; n<sub>eff</sub>−2</sub> · s · √
+            <span className="formula__over">
+              1 + (1/n + (t − t̄)² / S<sub>tt</sub>) · (n − 2) / (n<sub>eff</sub> − 2)
+            </span>
           </span>
         }
       />
