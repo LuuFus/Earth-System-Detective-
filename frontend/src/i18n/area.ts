@@ -11,6 +11,11 @@ type N = (n: number, digits?: number) => string;
 const ukDirs: Record<Compass, string> = { n: 'пн', ne: 'пн.-сх.', e: 'сх.', se: 'пд.-сх.', s: 'пд', sw: 'пд.-зх.', w: 'зх.', nw: 'пн.-зх.' };
 const enDirs: Record<Compass, string> = { n: 'N', ne: 'NE', e: 'E', se: 'SE', s: 'S', sw: 'SW', w: 'W', nw: 'NW' };
 
+const ukKinds: Record<string, string> = { city: 'місто', town: 'місто', village: 'село', hamlet: 'хутір' };
+const ukKind = (k: unknown) => ukKinds[String(k)] ?? 'населений пункт';
+const enKinds: Record<string, string> = { city: 'the city', town: 'the town', village: 'the village', hamlet: 'the hamlet' };
+const enKind = (k: unknown) => enKinds[String(k)] ?? 'the settlement';
+
 const ukWhy = (w: Why, nf: N): string => {
   const v = w.v ?? {};
   const n = (k: string, d = 0) => nf(Number(v[k]), d);
@@ -58,9 +63,9 @@ const ukWhy = (w: Why, nf: N): string => {
     case 'belowSea':
       return `Частина ділянки лежить нижче рівня моря (до ${n('min')} м): її тримають сухою дамби й насоси — якщо вони не впораються, вона затопиться.`;
     case 'floodsOften':
-      return `${n('pct')}% ділянки з 1984 до 2021 року бувало під водою частину часу — це заплава, яку регулярно затоплює.`;
+      return `${n('pct')}% ділянки з 1984 до 2021 року бувало під водою частину часу — схоже на заплаву, яку може затоплювати. Сюди входять і озера та водосховища, рівень яких то росте, то спадає (оцінка за супутниками).`;
     case 'floodsSometimes':
-      return `${n('pct')}% ділянки інколи бувало під водою (1984–2021): у великі повені вода сюди доходить.`;
+      return `${n('pct')}% ділянки інколи бувало під водою (1984–2021): можливо, у великі повені вода сюди доходить (це можуть бути й озера чи водосховища, що змінюють рівень).`;
     case 'neverWater':
       return 'За 1984–2021 роки супутники жодного разу не бачили тут води.';
     case 'someWater':
@@ -72,19 +77,21 @@ const ukWhy = (w: Why, nf: N): string => {
     case 'riverAt':
       return `Найближча річка${v.name !== '—' ? ` (${v.name})` : ''} — за ${n('km', 1)} км від ділянки.`;
     case 'lowBand':
-      return `${n('pct')}% ділянки лежить менш ніж на 3 м вище за річку${v.name !== '—' ? ` ${v.name}` : ''} — ці місця затоплює у великі повені.`;
+      return `${n('pct')}% ділянки лежить менш ніж на 3 м вище за річку${v.name !== '—' ? ` ${v.name}` : ''} — ці місця, імовірно, затоплює у великі повені (оцінка за висотами сітки).`;
     case 'lowPart':
       return `${n('pct')}% ділянки (біля річки${v.name !== '—' ? ` ${v.name}` : ''}) лежить менш ніж на 3 м вище за воду — ці частини може затоплювати; вища частина в безпеці.`;
     case 'midBand':
       return `Ще ${n('pct')}% — на 3–8 м вище за річку: туди вода доходить лише в рідкісні дуже великі повені.`;
     case 'highAbove':
-      return `Навіть найнижча частина ділянки щонайменше на ${n('m')} м вище за річку${v.name !== '—' ? ` ${v.name}` : ''}: річкові повені сюди не доходять.`;
+      return `У цій вибірці (точки сітки через ${n('km', 1)} км) жодна точка не лежить низько над річкою${v.name !== '—' ? ` ${v.name}` : ''}: найнижча на ${n('m')} м вище. Вузькі днища долин на такій сітці не видно, тож це не гарантія.`;
     case 'damAbove':
       return `За ${n('km')} км ${v.name !== '—' ? `водосховище чи гребля «${v.name}»` : 'велике водосховище чи гребля'}: вода там стоїть на ${n('dh')} м вище за річку біля ділянки, а частина ділянки лежить низько. Якщо греблю прорве і вона вище за течією, вода може дійти сюди (груба оцінка за висотами, не модель повені).`;
     case 'damNear':
       return `За ${n('km')} км ${v.name !== '—' ? `«${v.name}»` : 'є велике водосховище чи гребля'}, але ділянка лежить високо — прорив, найімовірніше, її не затопить.`;
     case 'fireStatic':
-      return `Тепло видно майже щотижня на тому самому місці (${n('days')} з ${n('sampled')} перевірених днів) — це факел чи завод, а не пожежі.`;
+      return `Тепло видно майже щотижня в одній і тій самій точці (${n('days')} з ${n('sampled')} перевірених днів) — схоже на факел чи завод, а не на пожежі.`;
+    case 'fireWeekly':
+      return `Вогонь видно майже щотижня (${n('days')} з ${n('sampled')} перевірених днів). Це можуть бути факели чи заводи, або багато пожеж; місце не перевірено, тому рамку не віднесено до «рідко».`;
     case 'noFires':
       return `За два роки (${n('sampled')} перевірених днів, раз на тиждень) супутник не бачив тут жодної пожежі.`;
     case 'fireDays':
@@ -94,13 +101,13 @@ const ukWhy = (w: Why, nf: N): string => {
     case 'dryHot':
       return `Сухо (${n('rain')} мм дощу на рік) і спекотно (до ${n('hot')} °C) — вогонь легко поширюється.`;
     case 'slope_flat':
-      return `Рівна місцевість: типовий схил ${n('median', 1)}%, висоти ${n('min')}–${n('maxH')} м.`;
+      return `Рівна місцевість: типовий схил ${n('median', 1)}% (усереднено між точками сітки через ${n('km', 1)} км), висоти ${n('min')}–${n('maxH')} м із ${n('points')} точок.`;
     case 'slope_gentle':
-      return `Пологі схили (типово ${n('median', 1)}%), висоти ${n('min')}–${n('maxH')} м.`;
+      return `Пологі схили (типово ${n('median', 1)}%, усереднено між точками сітки через ${n('km', 1)} км), висоти ${n('min')}–${n('maxH')} м із ${n('points')} точок.`;
     case 'slope_moderate':
-      return `Помітні схили (типово ${n('median', 1)}%, до ${n('max')}%), висоти ${n('min')}–${n('maxH')} м: будувати й орати складніше.`;
+      return `Горбиста місцевість: схили типово ${n('median', 1)}%, до ${n('max')}% (усереднено між точками сітки через ${n('km', 1)} км), висоти ${n('min')}–${n('maxH')} м із ${n('points')} точок, перепад ${n('range')} м: будувати й орати складніше.`;
     case 'slope_steep':
-      return `Круті схили (типово ${n('median', 1)}%, до ${n('max')}%), висоти ${n('min')}–${n('maxH')} м: можливі зсуви, техніка не пройде.`;
+      return `Круті або гірські схили (типово ${n('median', 1)}%, до ${n('max')}%, усереднено між точками сітки через ${n('km', 1)} км), висоти ${n('min')}–${n('maxH')} м із ${n('points')} точок, перепад ${n('range')} м: можливі зсуви, техніка не пройде.`;
     case 'occupiedNow':
       return Number(v.share) >= 95 ? 'Окупована територія (DeepState).' : `Частина ділянки (близько ${n('share')}%) — окупована територія (DeepState).`;
     case 'frontNear':
@@ -124,7 +131,7 @@ const ukWhy = (w: Why, nf: N): string => {
     case 'floodMedium':
       return 'Можливе затоплення у великі повені (див. «Вода»).';
     case 'floodLow':
-      return 'Затоплення малоймовірне.';
+      return 'Ознак затоплення в даних не знайдено (оцінка за супутниками й висотами, не офіційна карта).';
     case 'steep':
       return 'Круті схили: фундамент дорожчий, можливі зсуви.';
     case 'flatGround':
@@ -132,11 +139,13 @@ const ukWhy = (w: Why, nf: N): string => {
     case 'wildfire':
       return `Часті пожежі в лісі чи степу поруч (~${n('perYear')} днів на рік).`;
     case 'villageNear':
-      return `Поруч населений пункт ${v.name} — ${n('km', 1)} км на ${ukDirs[v.dir as Compass]} від центру ділянки: магазини, школа, світло.`;
+      return `Поруч ${ukKind(v.kind)} ${v.name} — ${n('km', 1)} км по прямій на ${ukDirs[v.dir as Compass]} від центру ділянки: у місті зазвичай є магазини, школа, світло.`;
+    case 'settlementNear':
+      return `Поруч ${ukKind(v.kind)} ${v.name} — ${n('km', 1)} км по прямій на ${ukDirs[v.dir as Compass]} від центру ділянки.`;
     case 'villageAt':
-      return `Найближчий населений пункт — ${v.name}, ${n('km')} км на ${ukDirs[v.dir as Compass]} від центру ділянки.`;
+      return `Найближчий населений пункт — ${ukKind(v.kind)} ${v.name}, ${n('km')} км по прямій на ${ukDirs[v.dir as Compass]} від центру ділянки.`;
     case 'remote':
-      return `Далеко від людей: найближчий населений пункт ${v.name} за ${n('km')} км на ${ukDirs[v.dir as Compass]} від центру ділянки — світло, воду й дорогу доведеться тягнути самому.`;
+      return `Далеко від людей: найближчий населений пункт ${v.name} за ${n('km')} км по прямій на ${ukDirs[v.dir as Compass]} від центру ділянки — світло, воду й дорогу доведеться тягнути самому.`;
     case 'noRoad':
       return 'Немає великої дороги ближче 5 км від центру ділянки.';
     case 'road':
@@ -169,6 +178,8 @@ const ukWhy = (w: Why, nf: N): string => {
       return `Посушливо: ${n('rain')} мм на рік — потрібне зрошення або посухостійкі культури.`;
     case 'rainOk':
       return `Опадів достатньо: ${n('rain')} мм на рік.`;
+    case 'rainOkDroughty':
+      return `Опадів у середньому достатньо (${n('rain')} мм на рік), але літо спекотне (до ${n('hot')} °C): посухи часті.`;
     case 'shortSeason':
       return `Лише ${n('months')} теплі місяці на рік — більшість культур не встигне визріти.`;
     case 'coolSeason':
@@ -184,7 +195,7 @@ const ukWhy = (w: Why, nf: N): string => {
     case 'alreadyFields':
       return `${n('pct')}% ділянки вже займають поля — тут уже успішно вирощують.`;
     case 'sun':
-      return `Сонця ${n('sun', 1)} кВт·год на м² на день: 1 кВт панелей дасть близько ${n('kwh')} кВт·год на рік.`;
+      return `Сонця ${n('sun', 1)} кВт·год на м² на день: 1 кВт панелей під нахилом 35° на південь дасть близько ${n('kwh')} кВт·год на рік (оцінка, зведена до даних PVGIS ЄС). Для порівняння: Німеччина — близько 1000, Іспанія — близько 1500 кВт·год на кВт на рік (PVGIS).`;
     default:
       return w.k;
   }
@@ -237,9 +248,9 @@ const enWhy = (w: Why, nf: N): string => {
     case 'belowSea':
       return `Part of the area lies below sea level (down to ${n('min')} m): dikes and pumps keep it dry — if they failed, it would flood.`;
     case 'floodsOften':
-      return `${n('pct')}% of the area was under water part of the time from 1984 to 2021 — a floodplain that floods regularly.`;
+      return `${n('pct')}% of the area was under water part of the time from 1984 to 2021 — it looks like a floodplain that can flood. This class also holds lakes and reservoirs whose level rises and falls (an estimate from satellites).`;
     case 'floodsSometimes':
-      return `${n('pct')}% of the area was sometimes under water (1984–2021): big floods reach it.`;
+      return `${n('pct')}% of the area was sometimes under water (1984–2021): big floods may reach it (it can also be lakes or reservoirs that rise and fall).`;
     case 'neverWater':
       return 'In 1984–2021 satellites never saw water here.';
     case 'someWater':
@@ -251,19 +262,21 @@ const enWhy = (w: Why, nf: N): string => {
     case 'riverAt':
       return `The nearest river${v.name !== '—' ? ` (${v.name})` : ''} is ${n('km', 1)} km from the area.`;
     case 'lowBand':
-      return `${n('pct')}% of the area lies less than 3 m above the river${v.name !== '—' ? ` ${v.name}` : ''} — big floods cover these places.`;
+      return `${n('pct')}% of the area lies less than 3 m above the river${v.name !== '—' ? ` ${v.name}` : ''} — big floods probably cover these places (an estimate from the grid's heights).`;
     case 'lowPart':
       return `${n('pct')}% of the area (by the river${v.name !== '—' ? ` ${v.name}` : ''}) lies less than 3 m above the water — those parts can flood; the higher part is safe.`;
     case 'midBand':
       return `Another ${n('pct')}% lies 3–8 m above the river: water reaches it only in rare very big floods.`;
     case 'highAbove':
-      return `Even the lowest part of the area is at least ${n('m')} m above the river${v.name !== '—' ? ` ${v.name}` : ''}: river floods do not reach it.`;
+      return `In this sample (points ${n('km', 1)} km apart) none lies low over the river${v.name !== '—' ? ` ${v.name}` : ''}: the lowest is ${n('m')} m above it. Narrow valley floors are not resolved on such a grid, so this is no guarantee.`;
     case 'damAbove':
       return `${n('km')} km away is ${v.name !== '—' ? `the "${v.name}" reservoir or dam` : 'a large reservoir or dam'}: its water stands ${n('dh')} m above the river by the area, and part of the area lies low. If the dam broke and it is upstream, the water could reach here (a rough estimate from heights, not a flood model).`;
     case 'damNear':
       return `${n('km')} km away is ${v.name !== '—' ? `"${v.name}"` : 'a large reservoir or dam'}, but the area lies high — a dam break would most likely not flood it.`;
     case 'fireStatic':
-      return `Heat shows at the same spot almost every week (${n('days')} of ${n('sampled')} checked days) — a flare or a plant, not wildfires.`;
+      return `Heat shows at the same point almost every week (${n('days')} of ${n('sampled')} checked days) — it looks like a flare or a plant, not wildfires.`;
+    case 'fireWeekly':
+      return `Fire was seen most weeks (${n('days')} of ${n('sampled')} checked days). It may be flares or plants, or many fires; the place was not checked, so the frame is not rated "rare".`;
     case 'noFires':
       return `In two years (${n('sampled')} days checked, one a week) the satellite saw no fire here.`;
     case 'fireDays':
@@ -273,13 +286,13 @@ const enWhy = (w: Why, nf: N): string => {
     case 'dryHot':
       return `Dry (${n('rain')} mm of rain a year) and hot (up to ${n('hot')} °C) — fire spreads easily.`;
     case 'slope_flat':
-      return `Flat ground: a typical slope of ${n('median', 1)}%, heights ${n('min')}–${n('maxH')} m.`;
+      return `Flat ground: a typical slope of ${n('median', 1)}% (averaged between grid points ${n('km', 1)} km apart), heights ${n('min')}–${n('maxH')} m from ${n('points')} sample points.`;
     case 'slope_gentle':
-      return `Gentle slopes (typically ${n('median', 1)}%), heights ${n('min')}–${n('maxH')} m.`;
+      return `Gentle slopes (typically ${n('median', 1)}%, averaged between grid points ${n('km', 1)} km apart), heights ${n('min')}–${n('maxH')} m from ${n('points')} sample points.`;
     case 'slope_moderate':
-      return `Noticeable slopes (typically ${n('median', 1)}%, up to ${n('max')}%), heights ${n('min')}–${n('maxH')} m: harder to build on and plough.`;
+      return `Hilly ground: slopes typically ${n('median', 1)}%, up to ${n('max')}% (averaged between grid points ${n('km', 1)} km apart), heights ${n('min')}–${n('maxH')} m from ${n('points')} sample points, a range of ${n('range')} m: harder to build on and plough.`;
     case 'slope_steep':
-      return `Steep slopes (typically ${n('median', 1)}%, up to ${n('max')}%), heights ${n('min')}–${n('maxH')} m: landslides are possible, machines cannot work.`;
+      return `Steep or mountainous ground (slopes typically ${n('median', 1)}%, up to ${n('max')}%, averaged between grid points ${n('km', 1)} km apart), heights ${n('min')}–${n('maxH')} m from ${n('points')} sample points, a range of ${n('range')} m: landslides are possible, machines cannot work.`;
     case 'occupiedNow':
       return Number(v.share) >= 95 ? 'Occupied territory (DeepState).' : `Part of the area (about ${n('share')}%) is occupied territory (DeepState).`;
     case 'frontNear':
@@ -303,7 +316,7 @@ const enWhy = (w: Why, nf: N): string => {
     case 'floodMedium':
       return 'Big floods may reach it (see "Water").';
     case 'floodLow':
-      return 'Flooding is unlikely.';
+      return 'No sign of flooding in the data (an estimate from satellites and heights, not an official map).';
     case 'steep':
       return 'Steep slopes: foundations cost more, landslides are possible.';
     case 'flatGround':
@@ -311,11 +324,13 @@ const enWhy = (w: Why, nf: N): string => {
     case 'wildfire':
       return `Frequent forest or steppe fires around (~${n('perYear')} days a year).`;
     case 'villageNear':
-      return `${v.name} is near — ${n('km', 1)} km ${enDirs[v.dir as Compass]} from the middle of the area: shops, a school, power.`;
+      return `${enKind(v.kind)} ${v.name} is near — ${n('km', 1)} km in a straight line ${enDirs[v.dir as Compass]} from the middle of the area: a town usually has shops, a school, power.`.replace(/^./, (c) => c.toUpperCase());
+    case 'settlementNear':
+      return `${enKind(v.kind)} ${v.name} is near — ${n('km', 1)} km in a straight line ${enDirs[v.dir as Compass]} from the middle of the area.`.replace(/^./, (c) => c.toUpperCase());
     case 'villageAt':
-      return `The nearest settlement is ${v.name}, ${n('km')} km ${enDirs[v.dir as Compass]} from the middle of the area.`;
+      return `The nearest settlement is ${enKind(v.kind)} ${v.name}, ${n('km')} km in a straight line ${enDirs[v.dir as Compass]} from the middle of the area.`;
     case 'remote':
-      return `Far from people: the nearest settlement, ${v.name}, is ${n('km')} km ${enDirs[v.dir as Compass]} from the middle of the area — power, water and a road would have to be brought in.`;
+      return `Far from people: the nearest settlement, ${v.name}, is ${n('km')} km in a straight line ${enDirs[v.dir as Compass]} from the middle of the area — power, water and a road would have to be brought in.`;
     case 'noRoad':
       return 'No main road within 5 km of the middle of the area.';
     case 'road':
@@ -348,6 +363,8 @@ const enWhy = (w: Why, nf: N): string => {
       return `Dry: ${n('rain')} mm a year — irrigation or drought-hardy crops are needed.`;
     case 'rainOk':
       return `Enough rain: ${n('rain')} mm a year.`;
+    case 'rainOkDroughty':
+      return `Enough rain on average (${n('rain')} mm a year), but the summers are hot (up to ${n('hot')} °C): droughts are common.`;
     case 'shortSeason':
       return `Only ${n('months')} warm months a year — most crops cannot ripen.`;
     case 'coolSeason':
@@ -363,7 +380,7 @@ const enWhy = (w: Why, nf: N): string => {
     case 'alreadyFields':
       return `${n('pct')}% of the area is already fields — crops grow here.`;
     case 'sun':
-      return `${n('sun', 1)} kWh of sun per m² a day: 1 kW of panels gives about ${n('kwh')} kWh a year.`;
+      return `${n('sun', 1)} kWh of sun per m² a day: 1 kW of panels tilted 35° to the south gives about ${n('kwh')} kWh a year (an estimate, scaled to the EU's PVGIS). For comparison: Germany is about 1,000 and Spain about 1,500 kWh per kW a year (PVGIS).`;
     default:
       return w.k;
   }
@@ -433,6 +450,8 @@ type SeasonsText = {
   /** The city to compare with when none is chosen. */
   kyiv: string;
   fallbackNote: string;
+  /** The caution under the near-water and city comparisons, with the 10 km rule. */
+  compareNote: string;
   chart: string;
   chartHint: string;
   legend: { rain: string; days: string; day: string; night: string };
@@ -490,7 +509,8 @@ export const ukSeasons: SeasonsText = {
   },
   kyiv: 'Київ',
   noFrost: 'заморозків тут майже не буває',
-  fallbackNote: 'Немає щоденних даних — сезони пораховано з місячних середніх NASA POWER; дощових днів і сухих періодів не видно',
+  fallbackNote: 'Немає щоденних даних — показано лише опади за місячними середніми NASA POWER; середня температура року — у тексті вище. Денних максимумів і нічних мінімумів NASA POWER не дає, тож їх не показано; дощових днів і сухих періодів теж не видно',
+  compareNote: 'Біля води — не далі ніж 10 км від моря чи великого озера (від 20 км²). Це по одній точці й за 5 років реаналізу: різниці менші за ~1 °C чи 15% опадів можуть бути випадковими.',
   chart: 'Опади, дощові дні та температура по місяцях',
   chartHint: 'Стовпчики — опади за місяць, число над ними — дощових днів.',
   legend: { rain: 'опади', days: 'дощових днів', day: 'вдень', night: 'вночі' },
@@ -535,7 +555,8 @@ export const enSeasons: SeasonsText = {
   },
   kyiv: 'Kyiv',
   noFrost: 'it hardly ever freezes here',
-  fallbackNote: 'No daily data — the seasons are worked out from NASA POWER monthly means; rainy days and dry spells cannot be shown',
+  fallbackNote: 'No daily data — only the rain from NASA POWER monthly means is shown; the mean yearly temperature is in the text above. NASA POWER gives no usual daily highs and nightly lows, so they are not shown; rainy days and dry spells cannot be shown either',
+  compareNote: 'Near water means within 10 km of the sea or of a big lake (20 km² and more). Each is one point over 5 years of reanalysis: differences under about 1 °C or 15% of rain may be chance.',
   chart: 'Rain, rainy days and temperature by month',
   chartHint: 'Bars show the rain of a month, the number above each is its rainy days.',
   legend: { rain: 'rain', days: 'rainy days', day: 'day', night: 'night' },
@@ -569,14 +590,14 @@ const uk = {
   tallyTitle: 'Ділянка в числах',
   tallyNote: 'Числа з різних джерел і різної детальності (від 30 м до 50 км): біля кожного — звідки воно.',
   stats: {
-    height: 'висота над морем (найнижча–найвища)',
+    height: 'висота над морем (найнижча–найвища з 81 точки сітки)',
     rain: 'опадів на рік',
     temp: 'середня температура року',
     humus: 'органічного вуглецю в ґрунті (0–30 см)',
     soilType: 'тип ґрунту',
-    fires: 'днів із пожежею на рік (оцінка)',
+    fires: 'днів на рік, коли супутник бачив вогонь у рамці (оцінка)',
     village: (name: string) => `до населеного пункту ${name} (від центру)`,
-    water: 'ділянки бувало під водою (1984–2021)',
+    water: (permanent: string, sometimes: string) => `ділянки бувало під водою (1984–2021): постійно ${permanent}, у певні періоди ${sometimes}`,
     green: 'зелень улітку (NDVI, 0–1)',
     density: 'людей на км² (2020)',
     sun: 'сонця на м² за день',
@@ -592,9 +613,21 @@ const uk = {
     routes: 'Маршрути — OSRM / Valhalla (дані OpenStreetMap)',
     water: 'JRC Global Surface Water, 30 м',
     green: 'NASA MODIS',
-    density: 'NASA SEDAC GPW',
+    density: 'NASA SEDAC GPW, 2020',
     land: 'NASA MODIS MCD12Q1, 500 м',
   },
+  /** Land cover with the year of the map. */
+  landAt: (year: string) => `NASA MODIS MCD12Q1, 500 м, ${year}`,
+  /** Greenness with the date of the picture. */
+  greenAt: (date: string) => `NASA MODIS, ${date}`,
+  floodEstimate: 'Це оцінка за супутниковою історією води й висотами, а не офіційна карта повеней.',
+  waterSource: 'Джерела: історія води — JRC Global Surface Water (1984–2021, 30 м); річки, дамби й водосховища — OpenStreetMap; висоти — Copernicus DEM 90 м (Open-Meteo).',
+  terrainSource: (km: string) => `Джерело: Copernicus DEM 90 м (Open-Meteo), сітка 9 × 9 точок через ${km} км: схили усереднено між точками, а найнижча й найвища висоти — лише з цих точок.`,
+  climateSource: 'Джерела: клімат — NASA POWER (2001–2025) у точці посередині ділянки; пори року — ERA5 (Open-Meteo), 2021–2025.',
+  /** The height correction of the temperatures: `dt` is the shift in °C (with its sign), `here` and `cell` the heights in m. */
+  heightFix: (dt: string, here: string, cell: string) =>
+    `Температури скориговано на висоту: ${dt} °C (−6,5 °C на км; середня висота ділянки ${here} м, клітинки NASA — ${cell} м). Число морозних днів перераховано грубо (≈ 9 днів на градус — наше правило без джерела, груба оцінка).`,
+  soilRule: 'Межі родючості (гумус, кислотність, ємність обміну) — приблизні правила, а не стандарт.',
   answersTitle: 'Висновки простою мовою',
   answersNote: 'Що випливає з даних про цю ділянку. Біля кожної відповіді — факти, на яких вона ґрунтується.',
   house: 'Чи можна тут будувати хату й жити?',
@@ -604,9 +637,9 @@ const uk = {
   levels: {
     house: { good: 'Так, підходить', fair: 'Можна, але з умовами', poor: 'Не варто', unknown: 'Мало даних' } as Record<Level, string>,
     farm: { good: 'Так, добре підходить', fair: 'Можна, з вкладеннями', poor: 'Погано підходить', unknown: 'Мало даних' } as Record<Level, string>,
-    solar: { good: 'Так, вигідно', fair: 'Помірно', poor: 'Сонця замало', unknown: 'Мало даних' } as Record<Level, string>,
+    solar: { good: 'Так, вигідно', fair: 'Помірно', poor: 'Сонця менше', unknown: 'Мало даних' } as Record<Level, string>,
   },
-  cropsNote: 'Орієнтовно, за довжиною теплого сезону, теплом, опадами й кислотністю ґрунту. Краще поспілкуватися з місцевими агрономами.',
+  cropsNote: 'Правило грубого підрахунку (пороги не з джерела): за довжиною теплого сезону, теплом, опадами й кислотністю ґрунту; показано головні варіанти, не повний перелік. Краще поспілкуватися з місцевими агрономами.',
   noCrops: 'За кліматом тут не вирощують звичних культур (холодно, сухо або замало даних).',
   water: '(зі зрошенням)',
   cropNames: {
@@ -633,28 +666,41 @@ const uk = {
   soilTitle: 'Ґрунт',
   fertility: { good: 'Родючий ґрунт', fair: 'Ґрунт середньої родючості', poor: 'Бідний ґрунт', unknown: 'Родючість невідома' } as Record<Level, string>,
   soilTypeWait: 'Тип ґрунту питаю в ISRIC — їхній сервіс відповідає повільно…',
-  soilTypeNone: 'Служба ISRIC не відповіла, тому тип ґрунту не названо; родючість оцінено за властивостями ґрунту.',
+  soilTypeNone: 'ISRIC відповів, що тут немає ґрунту (вода чи забудова), тому тип не названо; родючість оцінено за властивостями ґрунту.',
+  soilTypeDown: 'Служба ISRIC не відповіла, тому тип ґрунту не названо; родючість оцінено за властивостями ґрунту.',
+  /** The soil type with ISRIC's probability; under 50% it is only the most likely one. */
+  soilTypeValue: (name: string, pct: string, likely: boolean) => (likely ? `найімовірніше ${name} (${pct}%)` : `${name} (${pct}%)`),
+  soilTypeNext: (list: string) => `Далі за ймовірністю: ${list}. Це тип у середині ділянки; на самій ділянці він може бути іншим.`,
   terrainTitle: 'Рельєф',
   waterTitle: 'Вода, повені й дамби',
-  flood: { high: 'Високий ризик затоплення', medium: 'Можливе затоплення', low: 'Малий ризик затоплення', none: 'Затоплення малоймовірне', unknown: 'Ризик затоплення невідомий' } as Record<Risk, string>,
-  waterMapNote: 'Де саме доходила вода, видно на знімку вгорі: кнопка «Зона повеней» фарбує місця, які супутники бачили під водою з 1984 по 2021 рік, а повзунок під знімком (коли поруч є річка) показує, що залило б, якби вода в ній піднялася на кілька метрів.',
+  flood: { high: 'Високий ризик затоплення (оцінка)', medium: 'Можливе затоплення (оцінка)', low: 'Малий ризик затоплення (оцінка)', none: 'Ознак затоплення в даних не знайдено (оцінка)', unknown: 'Ризик затоплення невідомий' } as Record<Risk, string>,
+  waterMapNote: (km: string) =>
+    `Де саме бувала вода, видно на знімку вгорі: кнопка «Вода бувала (оцінка)» фарбує місця, які супутники бачили під водою з 1984 по 2021 рік (там і озера, водосховища та розливи, не лише повені), а повзунок під знімком (коли поруч є річка) показує, що залило б, якби вода в ній піднялася на кілька метрів. Висоти — з точок сітки через ${km} км: вузьких долин вона не розрізняє.`,
   climateTitle: 'Клімат',
   climateText: (rain: string, temp: string, months: number, frost: string, hot: string, cold: string, recHot: string, recCold: string) =>
     `За рік випадає ${rain} мм опадів. Середня температура ${temp} °C; ${months} міс. на рік середня температура 5 °C і вище — тоді ростуть рослини. Морозних днів — ${frost} на рік. Звичайного року найспекотніший день сягає ${hot} °C, а найхолодніша ніч — ${cold} °C (рекорди 2001–2025: ${recHot} і ${recCold} °C).`,
   seasons: ukSeasons,
   months: ['Січ', 'Лют', 'Бер', 'Кві', 'Тра', 'Чер', 'Лип', 'Сер', 'Вер', 'Жов', 'Лис', 'Гру'],
   fireTitle: 'Пожежі',
-  fire: { high: 'Пожежі часті', medium: 'Пожежі бувають', low: 'Пожежі рідкісні', none: 'Пожеж не було', unknown: 'Невідомо' } as Record<Risk, string>,
+  /** How often a satellite saw fire inside this frame of `km2` km² (not a wildfire danger rating). */
+  fire: {
+    high: (km2: string) => `Супутник часто бачив вогонь у цій рамці (${km2} км²)`,
+    medium: (km2: string) => `Супутник іноді бачив вогонь у цій рамці (${km2} км²)`,
+    low: (km2: string) => `Супутник рідко бачив вогонь у цій рамці (${km2} км²)`,
+    none: (km2: string) => `Пожеж не помічено в цій рамці (${km2} км²)`,
+    unknown: () => 'Невідомо',
+  } as Record<Risk, (km2: string) => string>,
+  fireNote: 'Більша рамка ловить більше пожеж, тож порівнювати можна лише рамки однакового розміру. Межі 5 і 20 днів на рік — орієнтир (правило грубого підрахунку), а не стандарт; це не оцінка небезпеки лісових пожеж: в Україні багато виявлень — це спалювання стерні та війна.',
   fires: {
-    title: 'Кожна пожежа',
+    title: 'Пожежі, які бачив супутник',
     effisDown: 'EFFIS зараз не відповідає — показано лише пожежі з NASA FIRMS.',
     firmsDown: 'NASA FIRMS зараз не відповідає, тому малі пожежі не перевірено — показано лише великі згарища EFFIS.',
     bothDown: 'Пожежі перевірити не вдалося: ні EFFIS, ні NASA FIRMS зараз не відповідають.',
     effisMissing: 'Частину даних EFFIS (свіжі/архівні) не вдалося завантажити — список може бути неповним.',
     effisTruncated: 'Показано не всі згарища EFFIS (забагато для однієї ділянки) — виділіть меншу ділянку.',
-    none: 'У доступних даних пожеж на цій ділянці не знайдено.',
-    nonePartial: 'У даних, які вдалося отримати, пожеж на цій ділянці немає, але частину джерел перевірити не вдалося (див. вище).',
-    note: 'Великі згарища — EFFIS (Copernicus, за знімками MODIS). Пожежі без контуру — NASA FIRMS (VIIRS, раз на тиждень), тому їхні дати приблизні.',
+    none: 'У доступних даних пожеж на цій ділянці не знайдено. EFFIS охоплює лише Європу, Північну Африку та Близький Схід: в інших регіонах його даних немає.',
+    nonePartial: 'У даних, які вдалося отримати, пожеж на цій ділянці немає, але частину джерел перевірити не вдалося (див. вище). EFFIS охоплює лише Європу, Північну Африку та Близький Схід.',
+    note: 'Великі згарища — EFFIS (Copernicus, за знімками MODIS; охоплює Європу, Північну Африку та Близький Схід). Пожежі без контуру — NASA FIRMS (VIIRS, раз на тиждень), тому їхні дати приблизні, а пожежі між днями перевірки чи під хмарами тут відсутні.',
     detected: (d: string) => `Виявлено ${d}`,
     mapped: (d: string) => `нанесено на карту ${d}`,
     seen: (range: string) => `Супутник бачив вогонь: ${range}`,
@@ -666,7 +712,7 @@ const uk = {
     atLeast: (s: string) => `щонайменше ${s}`,
     unread: (s: string) => `(${s} не вдалося перевірити)`,
     noSpan: 'Супутник вогню в ці дні не бачив або не вдалося перевірити.',
-    cause: (name: string, confidence: string) => `Ймовірна причина: ${name} (${confidence})`,
+    cause: (name: string, strength: string) => `Що, імовірно, горіло і що на це вказує: ${name} (${strength})`,
     effisLand: (land: string) => `За даними EFFIS горіло: ${land}`,
     causeFromLand: 'Причину вгадано лише за типом землі.',
     causeUnknown: 'Причина невідома.',
@@ -691,7 +737,7 @@ const uk = {
     dayWord: { zero: 'днів', one: 'день', two: 'дні', few: 'дні', many: 'днів', other: 'днів' } as Record<Intl.LDMLPluralRule, string>,
   },
   peopleTitle: 'Люди, дороги, світло',
-  places: 'Населені пункти поруч',
+  places: 'Населені пункти поруч (відстань по прямій)',
   inside: 'на ділянці',
   dirs: ukDirs,
   fromPin: (name: string, km: string, dir: string) => `${name} — ${km} км на ${dir}`,
@@ -702,7 +748,7 @@ const uk = {
   noRoadFromPin: (km: string) => `Великої дороги в межах ${km} км від шпильки на карті OpenStreetMap немає (далі не перевіряли).`,
   noPowerFromPin: (km: string) => `Лінії електропередачі в межах ${km} км від шпильки на карті OpenStreetMap немає (далі не перевіряли).`,
   linesNotChecked: 'Дороги й лінії електропередачі в цьому місці не перевіряли: шпилька за межами завантажених даних.',
-  placesNoteMoved: 'Серед населених пунктів, знайдених навколо ділянки (до ~40 км).',
+  placesNoteMoved: 'Серед населених пунктів, знайдених навколо ділянки (до 35 км від її країв), по прямій.',
   powerFromPin: (km: string) => `Найближча лінія електропередачі — ${km} км від шпильки.`,
   routeLoading: 'Шукаємо дорогу до найближчого населеного пункту…',
   /** `walk`: the way on foot from the point to the road, with its unit; null when it is too short to say. */
@@ -733,9 +779,9 @@ const uk = {
   mapTitle: 'Знімок ділянки',
   mapNote: 'Безхмарний знімок Sentinel-2 (10 м); при сильному наближенні — детальний знімок Esri (до ~0,5 м: видно будинки й дерева). Знімки зроблено в різні роки.',
   mapZone: {
-    button: 'Зона повеней',
+    button: 'Вода бувала, 1984–2021 (оцінка)',
     always: 'Вода майже завжди',
-    sometimes: 'Вода бувала (повені, розливи)',
+    sometimes: 'Вода бувала (повені, розливи, озера; оцінка)',
     source: '1984–2021, JRC',
     failed: 'Частина даних про воду не завантажилась — зону показано не всю',
   },
@@ -769,6 +815,7 @@ const uk = {
     `${name} (ERA5, 2021–2025): ${[day && `удень ${day} °C`, night && `вночі ${night} °C`, rain && `дощу ${rain} мм`, rainy && `дощових днів ${rainy}`].filter(Boolean).join(', ')}.`,
   factsFire: (start: string, end: string, ha: string | null) => `${start === end ? start : `${start} — ${end}`}${ha ? `, ${ha} га` : ', площа невідома'}`,
   factsFires: 'Пожежі ділянки (дати й площі; причину не вказано)',
+  factsEstimates: 'Оцінки ризику затоплення й пожеж — грубі: затоплення виведено із супутникової історії води та висот сітки (не офіційна карта), а «пожежі» — це як часто супутник бачив вогонь у цій рамці.',
   factsRoute: (from: string, km: string, minutes: number, name: string) => `${from} дорогою до ${name}: ${km} км, ${minutes < 1 ? '<1' : `~${minutes}`} хв автомобілем.`,
   /** `who`: the middle of the area or the pin (atPin). */
   factsOutline: (who: string, name: string, inside: boolean) =>
@@ -825,20 +872,28 @@ const enWords: Words = {
   tallyTitle: 'The area in numbers',
   tallyNote: 'Numbers from different sources and of different detail (30 m to 50 km): each says where it comes from.',
   stats: {
-    height: 'height above sea level (lowest–highest)',
+    height: 'height above sea level (lowest–highest of 81 grid points)',
     rain: 'rain a year',
     temp: 'mean yearly temperature',
     humus: 'organic carbon in the soil (0–30 cm)',
     soilType: 'soil type',
-    fires: 'days with fire a year (estimate)',
+    fires: 'days a year the satellite saw fire in the frame (estimate)',
     village: (name) => `to ${name} (from the middle)`,
-    water: 'of the area was under water at times (1984–2021)',
+    water: (permanent, sometimes) => `of the area was under water (1984–2021): permanently ${permanent}, at times ${sometimes}`,
     green: 'summer greenness (NDVI, 0–1)',
     density: 'people per km² (2020)',
     sun: 'of sun per m² a day',
   },
   units: { m: 'm', mm: 'mm', km: 'km', perKm: 'per km²', gkg: 'g/kg', days: 'days', kwh: 'kWh' },
-  sources: { ...uk.sources, routes: 'Routes — OSRM / Valhalla (OpenStreetMap data)', climate: 'NASA POWER, 2001–2025', soil: 'ISRIC SoilGrids 2.0, 5 km', fires: 'over the last 2 years (NASA FIRMS, once a week)' },
+  landAt: (year) => `NASA MODIS MCD12Q1, 500 m, ${year}`,
+  floodEstimate: 'This is an estimate from the satellite history of water and from heights, not an official flood map.',
+  waterSource: 'Sources: water history — JRC Global Surface Water (1984–2021, 30 m); rivers, dams and reservoirs — OpenStreetMap; heights — Copernicus DEM 90 m (Open-Meteo).',
+  terrainSource: (km) => `Source: Copernicus DEM 90 m (Open-Meteo), a 9 × 9 grid with points ${km} km apart: slopes are averaged between the points, and the lowest and highest heights come only from these points.`,
+  climateSource: 'Sources: climate — NASA POWER (2001–2025) at a point in the middle of the area; the seasons — ERA5 (Open-Meteo), 2021–2025.',
+  heightFix: (dt, here, cell) =>
+    `Temperatures corrected for height: ${dt} °C (−6.5 °C per km; the area's mean height is ${here} m, NASA's cell ${cell} m). The number of frosty days was recalculated roughly (about 9 days per degree is our own unsourced rule, a rough estimate).`,
+  soilRule: 'The fertility limits (humus, acidity, exchange capacity) are rules of thumb, not a standard.',
+  sources: { ...uk.sources, density: 'NASA SEDAC GPW, 2020', land: 'NASA MODIS MCD12Q1, 500 m', routes: 'Routes — OSRM / Valhalla (OpenStreetMap data)', climate: 'NASA POWER, 2001–2025', soil: 'ISRIC SoilGrids 2.0, 5 km', fires: 'over the last 2 years (NASA FIRMS, once a week)' },
   answersTitle: 'Answers in plain words',
   answersNote: 'What the data says about this area. Each answer lists the facts it rests on.',
   house: 'Can I build a house and live here?',
@@ -848,9 +903,9 @@ const enWords: Words = {
   levels: {
     house: { good: 'Yes, it suits', fair: 'Possible, with conditions', poor: 'Better not', unknown: 'Too little data' },
     farm: { good: 'Yes, it suits well', fair: 'Possible, with investment', poor: 'Poorly suited', unknown: 'Too little data' },
-    solar: { good: 'Yes, worth it', fair: 'Moderately', poor: 'Too little sun', unknown: 'Too little data' },
+    solar: { good: 'Yes, worth it', fair: 'Moderately', poor: 'Less sun', unknown: 'Too little data' },
   },
-  cropsNote: 'Roughly, from the length of the warm season, the warmth, the rain and the soil pH. Local agronomists know best.',
+  cropsNote: 'A rule of thumb (the cut-offs have no source): from the length of the warm season, the warmth, the rain and the soil pH; the main options, not a full list. Local agronomists know best.',
   noCrops: 'By its climate the usual crops do not grow here (too cold, too dry, or too little data).',
   water: '(with irrigation)',
   cropNames: {
@@ -877,28 +932,39 @@ const enWords: Words = {
   soilTitle: 'Soil',
   fertility: { good: 'A fertile soil', fair: 'An average soil', poor: 'A poor soil', unknown: 'Fertility unknown' },
   soilTypeWait: 'Asking ISRIC for the soil type — its service is slow…',
-  soilTypeNone: 'ISRIC did not answer, so the soil type is not named; fertility comes from the soil properties.',
+  soilTypeNone: 'ISRIC answered that there is no soil here (water or built-up land), so no type is named; fertility comes from the soil properties.',
+  soilTypeDown: 'ISRIC did not answer, so the soil type is not named; fertility comes from the soil properties.',
+  soilTypeValue: (name, pct, likely) => (likely ? `most likely ${name} (${pct}%)` : `${name} (${pct}%)`),
+  soilTypeNext: (list) => `Next by probability: ${list}. This is the type at the middle of the area; the plot itself may have another.`,
   terrainTitle: 'Relief',
   waterTitle: 'Water, floods and dams',
-  flood: { high: 'A high risk of flooding', medium: 'Flooding is possible', low: 'A small risk of flooding', none: 'Flooding is unlikely', unknown: 'Flood risk unknown' },
-  waterMapNote: 'To see where exactly the water came: on the picture above, the "Flood zone" button paints the places satellites saw under water from 1984 to 2021, and the slider under the picture (when a river is near) shows what would flood if its water rose a few metres.',
+  flood: { high: 'A high risk of flooding (estimate)', medium: 'Flooding is possible (estimate)', low: 'A small risk of flooding (estimate)', none: 'No sign of flooding in the data (estimate)', unknown: 'Flood risk unknown' },
+  waterMapNote: (km) =>
+    `To see where water was: on the picture above, the "Water seen at times (estimate)" button paints the places satellites saw under water from 1984 to 2021 (this includes lakes, reservoirs and spills, not only floods), and the slider under the picture (when a river is near) shows what would flood if its water rose a few metres. The heights come from grid points ${km} km apart: narrow valleys are not resolved.`,
   climateTitle: 'Climate',
   climateText: (rain, temp, months, frost, hot, cold, recHot, recCold) =>
     `${rain} mm of rain and snow a year. A mean temperature of ${temp} °C; for ${months} months a year the mean is 5 °C or more — when plants grow. ${frost} frosty days a year. In a usual year the hottest day reaches ${hot} °C and the coldest night ${cold} °C (records of 2001–2025: ${recHot} and ${recCold} °C).`,
   seasons: enSeasons,
   months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
   fireTitle: 'Fires',
-  fire: { high: 'Fires are frequent', medium: 'Fires happen', low: 'Fires are rare', none: 'No fires seen', unknown: 'Unknown' },
+  fire: {
+    high: (km2) => `A satellite often saw fire in this frame (${km2} km²)`,
+    medium: (km2) => `A satellite sometimes saw fire in this frame (${km2} km²)`,
+    low: (km2) => `A satellite rarely saw fire in this frame (${km2} km²)`,
+    none: (km2) => `No fires seen in this frame (${km2} km²)`,
+    unknown: () => 'Unknown',
+  },
+  fireNote: 'A bigger frame catches more fires, so only frames of the same size can be compared. The cut-offs of 5 and 20 days a year are a rule of thumb, not a standard; this is not a wildfire danger rating: in Ukraine many detections are stubble burning and the war.',
   fires: {
-    title: 'Each fire',
+    title: 'Fires the satellite saw',
     effisDown: 'EFFIS is not answering now — only the fires from NASA FIRMS are shown.',
     firmsDown: 'NASA FIRMS is not answering now, so small fires were not checked — only the big EFFIS burnt areas are shown.',
     bothDown: 'Fires could not be checked: neither EFFIS nor NASA FIRMS is answering now.',
     effisMissing: 'Part of the EFFIS data (recent or archive) could not be loaded — the list may be incomplete.',
     effisTruncated: 'Not all EFFIS burnt areas are shown (too many for one area) — select a smaller area.',
-    none: 'No fires were found in the available data for this area.',
-    nonePartial: 'No fires in the data that could be read for this area, but part of the sources could not be checked (see above).',
-    note: 'Big burnt areas come from EFFIS (Copernicus, from MODIS images). Fires without an outline come from NASA FIRMS (VIIRS, one day a week), so their dates are approximate.',
+    none: 'No fires were found in the available data for this area. EFFIS covers only Europe, North Africa and the Middle East: elsewhere it has no data.',
+    nonePartial: 'No fires in the data that could be read for this area, but part of the sources could not be checked (see above). EFFIS covers only Europe, North Africa and the Middle East.',
+    note: 'Big burnt areas come from EFFIS (Copernicus, from MODIS images; it covers Europe, North Africa and the Middle East). Fires without an outline come from NASA FIRMS (VIIRS, one day a week), so their dates are approximate, and fires between the checked days or under clouds are missing.',
     detected: (d) => `Detected ${d}`,
     mapped: (d) => `mapped ${d}`,
     seen: (range) => `The satellite saw fire: ${range}`,
@@ -910,7 +976,7 @@ const enWords: Words = {
     atLeast: (s) => `at least ${s}`,
     unread: (s) => `(${s} could not be checked)`,
     noSpan: 'The satellite did not see fire on these days, or they could not be checked.',
-    cause: (name, confidence) => `Likely cause: ${name} (${confidence})`,
+    cause: (name, strength) => `What probably burned and what points to it: ${name} (${strength})`,
     effisLand: (land) => `EFFIS mapped what burned: ${land}`,
     causeFromLand: 'The cause is a guess from the land type alone.',
     causeUnknown: 'The cause is unknown.',
@@ -935,7 +1001,7 @@ const enWords: Words = {
     dayWord: { zero: 'days', one: 'day', two: 'days', few: 'days', many: 'days', other: 'days' },
   },
   peopleTitle: 'People, roads, power',
-  places: 'Settlements nearby',
+  places: 'Settlements nearby (straight-line distance)',
   inside: 'in the area',
   dirs: enDirs,
   fromPin: (name, km, dir) => `${name} — ${km} km ${dir}`,
@@ -946,7 +1012,7 @@ const enWords: Words = {
   noRoadFromPin: (km) => `No main road within ${km} km of the pin on the OpenStreetMap map (not checked farther).`,
   noPowerFromPin: (km) => `No power line within ${km} km of the pin on the OpenStreetMap map (not checked farther).`,
   linesNotChecked: 'Roads and power lines were not checked here: the pin is outside the loaded data.',
-  placesNoteMoved: 'Among the settlements found around the area (up to ~40 km).',
+  placesNoteMoved: 'Among the settlements found around the area (up to 35 km from its edges), in a straight line.',
   powerFromPin: (km) => `The nearest power line is ${km} km from the pin.`,
   routeLoading: 'Looking for the road to the nearest settlement…',
   routeBy: (from, name, km, minutes, walk) => `${from} by road to ${name} is ${km} km, ${minutes < 1 ? 'under 1' : `about ${minutes}`} min by car${walk ? ` (${walk} on foot from the point to the road)` : ''}.`,
@@ -973,9 +1039,9 @@ const enWords: Words = {
   mapTitle: 'The area from space',
   mapNote: 'A cloud-free Sentinel-2 picture (10 m); close up, a detailed Esri picture (to ~0.5 m: houses and trees show). The pictures are from different years.',
   mapZone: {
-    button: 'Flood zone',
+    button: 'Water seen at times, 1984–2021 (estimate)',
     always: 'Water nearly always',
-    sometimes: 'Water at times (floods, spills)',
+    sometimes: 'Water at times (floods, spills, lakes; estimate)',
     source: '1984–2021, JRC',
     failed: 'Some of the water data did not load — the zone is not shown in full',
   },
@@ -1007,6 +1073,7 @@ const enWords: Words = {
     `${name} (ERA5, 2021–2025): ${[day && `day ${day} °C`, night && `night ${night} °C`, rain && `rain ${rain} mm`, rainy && `rainy days ${rainy}`].filter(Boolean).join(', ')}.`,
   factsFire: (start, end, ha) => `${start === end ? start : `${start} to ${end}`}${ha ? `, ${ha} ha` : ', area unknown'}`,
   factsFires: 'Fires of the area (dates and areas; no cause given)',
+  factsEstimates: 'The flood and fire ratings are rough estimates: flooding is inferred from the satellite history of water and from grid heights (not an official map), and "fires" is how often a satellite saw fire in this frame.',
   factsRoute: (from, km, minutes, name) => `${from} by road to ${name}: ${km} km, ${minutes < 1 ? 'under 1' : `about ${minutes}`} min by car.`,
   factsOutline: (who, name, inside) =>
     inside ? `${who} is within the settlement ${name} (its border from OpenStreetMap).` : `${who} is not within any settlement border found on the OpenStreetMap map; the nearest, ${name}, is outlined on the picture.`,

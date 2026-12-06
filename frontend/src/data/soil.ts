@@ -100,15 +100,22 @@ export async function soilIn(box: Box): Promise<Soil | null> {
   return { soc: mean('soc'), ph: mean('phh2o'), clay, sand, silt: Math.max(0, 100 - clay - sand), nitrogen: mean('nitrogen'), cec: mean('cec'), cells };
 }
 
-/** The most likely soil type (WRB reference group) and the next two, from ISRIC's service; null when it does not answer in time. */
-export async function soilType(lat: number, lon: number, ms = 45_000): Promise<{ name: string; probability: number; others: [string, number][] } | null> {
+/** The soil type (WRB reference group) and the next two, in per cent (0-100), as ISRIC gives them. */
+export type SoilType = { name: string | null; probability: number; others: [string, number][] };
+
+/**
+ * The most likely soil type and the next two, from ISRIC's service. `name` is null when ISRIC answered
+ * with no class (water, built-up land: no soil there); the whole result is null when the service did
+ * not answer in time (or answered an error): the two are different messages.
+ */
+export async function soilType(lat: number, lon: number, ms = 45_000): Promise<SoilType | null> {
   const ctl = new AbortController();
   const timer = window.setTimeout(() => ctl.abort(), ms);
   try {
     const r = await fetch(`https://rest.isric.org/soilgrids/v2.0/classification/query?lon=${lon.toFixed(4)}&lat=${lat.toFixed(4)}&number_classes=3`, { signal: ctl.signal });
     if (!r.ok) return null;
     const d = (await r.json()) as { wrb_class_name?: string | null; wrb_class_probability?: [string, number][] };
-    if (!d.wrb_class_name) return null;
+    if (!d.wrb_class_name) return { name: null, probability: 0, others: [] };
     const list = d.wrb_class_probability ?? [];
     return { name: d.wrb_class_name, probability: list[0]?.[1] ?? 0, others: list.slice(1) };
   } catch {

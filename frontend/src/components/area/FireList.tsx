@@ -222,8 +222,10 @@ function FireCard({
         </p>
       )}
       {spanLine && <p>{spanLine}</p>}
-      {done && (cause ? <p>{t.fires.cause(c.cause[cause.id].head, c.confidence[cause.confidence].toLowerCase())}</p> : <p>{t.fires.causeUnknown}</p>)}
+      {done && (cause ? <p>{t.fires.cause(c.cause[cause.id].head, c.strength[cause.confidence])}</p> : <p>{t.fires.causeUnknown}</p>)}
       {done && cause?.fromLand && <p className="note">{t.fires.causeFromLand}</p>}
+      {/* Whoever lit it, the satellite cannot see: said on every card, whatever the signs. */}
+      {done && <p className="note">{c.unknowns.ignition}</p>}
       {cause && cause.evidence.length > 0 && (
         <ul className="area-why">
           {cause.evidence.map((line, i) => (

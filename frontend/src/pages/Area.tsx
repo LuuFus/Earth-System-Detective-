@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AreaMap } from '../components/AreaMap';
-import { Explain, type StatId } from '../components/area/Explain';
+import { Explain, type SoilTypeAnswer, type StatId } from '../components/area/Explain';
 import { FireList } from '../components/area/FireList';
 import { HeightPicture } from '../components/area/HeightPicture';
 import { Seasons } from '../components/area/Seasons';
@@ -22,25 +22,29 @@ import { distanceKm } from '../data/nearby';
 import { bigWaterNear, climateCached, climateYear, dailyAt, farPoint, fromPower, KYIV_CLIMATE, seaByProbe, type ClimateYear } from '../data/seasons';
 import { countryExact } from '../data/geo';
 import { soilType } from '../data/soil';
+import { variableById } from '../data/variables';
 import { wrbName, useAreaText } from '../i18n/area';
 import { useExplainText } from '../i18n/areaExplain';
 import { useI18n } from '../i18n/I18n';
 
-type SoilTypeState = { status: 'wait' | 'none' | 'ok'; name: string | null; probability: number };
+type SoilTypeState = SoilTypeAnswer;
+
+const WAITING_SOIL: SoilTypeState = { status: 'wait', name: null, probability: 0, others: [] };
 
 /** Each part: undefined while it loads, null when its source had nothing. */
 function useArea(box: Box | null) {
   const [facts, setFacts] = useState<Partial<AreaFacts>>({});
-  const [wrb, setWrb] = useState<SoilTypeState>({ status: 'wait', name: null, probability: 0 });
+  const [wrb, setWrb] = useState<SoilTypeState>(WAITING_SOIL);
   const key = box ? [box.s, box.w, box.n, box.e].join(',') : '';
   useEffect(() => {
     if (!box) return;
     let live = true;
     setFacts({});
-    setWrb({ status: 'wait', name: null, probability: 0 });
+    setWrb(WAITING_SOIL);
     void readArea(box, (part: AreaPart | 'country', value) => live && setFacts((f) => ({ ...f, [part]: value })));
     const c = centre(box);
-    void soilType(c.lat, c.lon).then((t) => live && setWrb(t ? { status: 'ok', name: t.name, probability: t.probability } : { status: 'none', name: null, probability: 0 }));
+    // ISRIC answering with no class means no soil here (water, built-up); no answer at all is another thing.
+    void soilType(c.lat, c.lon).then((t) => live && setWrb(!t ? { ...WAITING_SOIL, status: 'down' } : t.name ? { status: 'ok', name: t.name, probability: t.probability, others: t.others } : { ...WAITING_SOIL, status: 'none' }));
     return () => {
       live = false;
     };
@@ -288,6 +292,8 @@ export default function Area() {
   const f = facts as AreaFacts;
   const all = { ...f, box } as AreaFacts;
   const why = (w: Why) => t.why(w, nf);
+  /** A shift in °C with its sign, as "−3,2". */
+  const signed = (x: number) => `${x > 0 ? '+' : '−'}${nf(Math.abs(x), 1)}`;
   const loaded = (part: AreaPart) => facts[part] !== undefined;
   const fert = fertility(f.soil, wrb.name);
   const flood = floodRisk(all);
@@ -297,7 +303,11 @@ export default function Area() {
   const farm = farmVerdict(all, wrb.name);
   const solar = solarVerdict(all);
   const crops = cropsFor(all);
+  const areaText = nf(size.area, size.area < 10 ? 1 : 0);
   const sizeText = t.size(nf(size.width, size.width < 10 ? 1 : 0), nf(size.height, size.height < 10 ? 1 : 0), nf(size.area, size.area < 10 ? 1 : 0));
+  const pctOf = (x: number) => (x > 0 && x < 0.0005 ? '<0,1%' : `${nf(x * 100, x < 0.1 ? 1 : 0)}%`);
+  const landYear = variableById.landcover.imagery?.last.slice(0, 4) ?? '';
+  const spacing = f.relief ? nf(f.relief.spacingKm, 1) : '—';
   const everWater = f.water ? f.water.permanent + f.water.sometimes + f.water.seldom : NaN;
   const ready = (['land', 'relief', 'soil', 'climate', 'water', 'osm', 'fires'] as AreaPart[]).every(loaded);
 
@@ -308,11 +318,11 @@ export default function Area() {
     stat('rain', 'climate', f.climate ? `${nf(f.climate.rain)} ${t.units.mm}` : null, t.stats.rain, t.sources.climate),
     stat('temp', 'climate', f.climate ? `${nf(f.climate.temp, 1)} °C` : null, t.stats.temp, t.sources.climate),
     stat('humus', 'soil', f.soil ? `${nf(f.soil.soc)} ${t.units.gkg}` : null, t.stats.humus, t.sources.soil),
-    { id: 'soilType' as StatId, part: 'soil' as AreaPart, value: wrb.status === 'wait' ? '…' : wrb.name ? wrbName(wrb.name, lang) : '—', label: t.stats.soilType, source: t.sources.soilType },
+    { id: 'soilType' as StatId, part: 'soil' as AreaPart, value: wrb.status === 'wait' ? '…' : wrb.name ? t.soilTypeValue(wrbName(wrb.name, lang), nf(wrb.probability), wrb.probability < 50) : '—', label: t.stats.soilType, source: t.sources.soilType },
     stat('fires', 'fires', f.fires ? `≈ ${nf(fire.perYear)}` : null, t.stats.fires, t.sources.fires),
     stat('village', 'osm', place ? (place.inside ? t.inside : `${nf(place.km, place.km < 10 ? 1 : 0)} ${t.units.km}`) : null, place ? t.stats.village(place.name) : t.stats.village('—'), t.sources.osm),
-    stat('water', 'water', f.water ? `${nf(everWater * 100, everWater < 0.1 ? 1 : 0)}%` : null, t.stats.water, t.sources.water),
-    stat('green', 'green', f.green ? nf(f.green.ndvi, 2) : null, t.stats.green, t.sources.green),
+    stat('water', 'water', f.water ? `${nf(everWater * 100, everWater < 0.1 ? 1 : 0)}%` : null, f.water ? t.stats.water(pctOf(f.water.permanent), pctOf(f.water.sometimes + f.water.seldom)) : t.stats.water('—', '—'), t.sources.water),
+    stat('green', 'green', f.green ? nf(f.green.ndvi, 2) : null, t.stats.green, f.green ? t.greenAt(f.green.date) : t.sources.green),
     stat('sun', 'climate', f.climate ? `${nf(f.climate.sun, 1)} ${t.units.kwh}` : null, t.stats.sun, t.sources.climate),
   ];
 
@@ -340,7 +350,9 @@ export default function Area() {
     `${t.terrainTitle}: ${relief.why.map(why).join(' ')}`,
     `${t.flood[flood.risk]}. ${flood.why.map(why).join(' ')}`,
     f.climate ? t.climateText(nf(f.climate.rain), nf(f.climate.temp, 1), f.climate.growingMonths, nf(f.climate.frostDays), nf(f.climate.hottest), nf(f.climate.coldest), nf(f.climate.recordHot), nf(f.climate.recordCold)) : '',
-    `${t.fire[fire.risk]}. ${fire.why.map(why).join(' ')}`,
+    `${t.fire[fire.risk](areaText)}. ${fire.why.map(why).join(' ')}`,
+    t.factsEstimates,
+    f.climate?.shifted ? t.heightFix(signed(f.climate.shifted), nf(f.relief?.mean ?? NaN), nf(f.climate.cellHeight ?? NaN)) : '',
     `${t.places} (${t.fromWho(false).toLowerCase()}): ${(f.osm?.places ?? []).map((p) => `${p.name} ${nf(p.km, 1)} km`).join(', ')}`,
     `${t.house} ${t.levels.house[house.level]}. ${house.why.map(why).join(' ')}`,
     `${t.farm} ${t.levels.farm[farm.level]}. ${farm.why.map(why).join(' ')}`,
@@ -581,21 +593,29 @@ export default function Area() {
                   ))}
                 </ul>
               )}
-              <p className="note">{t.sources.land}</p>
+              <p className="note">{t.landAt(landYear)}</p>
             </div>
             <div>
               <h3 className="area-h3">{t.soilTitle}</h3>
               {badge(LEVEL_CLASS[fert.level], t.fertility[fert.level])}
               {wrb.status === 'wait' && <p className="note area-wait">{t.soilTypeWait}</p>}
               {wrb.status === 'none' && <p className="note">{t.soilTypeNone}</p>}
+              {wrb.status === 'down' && <p className="note">{t.soilTypeDown}</p>}
+              {wrb.status === 'ok' && wrb.name && (
+                <p>
+                  {t.soilTypeValue(wrbName(wrb.name, lang), nf(wrb.probability), wrb.probability < 50).replace(/^./, (ch) => ch.toUpperCase())}
+                  {wrb.others.length > 0 && ` ${t.soilTypeNext(wrb.others.map(([n, p]) => `${wrbName(n, lang)} ${nf(p)}%`).join(', '))}`}
+                </p>
+              )}
               {wait('soil') ?? reasons(fert.why)}
               <p className="note">
-                {t.sources.soil}; {t.sources.soilType}
+                {t.sources.soil}; {t.sources.soilType}. {t.soilRule}
               </p>
             </div>
           </div>
           <h3 className="area-h3">{t.terrainTitle}</h3>
           {wait('relief') ?? reasons(relief.why)}
+          {f.relief && <p className="note">{t.terrainSource(spacing)}</p>}
         </section>
 
         <section id="area-water" className="area-sec" aria-labelledby="area-water-h">
@@ -603,10 +623,12 @@ export default function Area() {
             {t.waterTitle}
           </h2>
           {badge(RISK_CLASS[flood.risk], t.flood[flood.risk])}
+          <p className="note">{t.floodEstimate}</p>
           {reasons(flood.why)}
           {f.relief && <HeightPicture min={f.relief.min} max={f.relief.max} river={f.heights?.river ?? null} riverPending={f.heights === undefined} noRiverKm={noRiverKm} />}
           {(!loaded('water') || !loaded('osm') || !loaded('heights')) && <p className="note area-wait">{t.loading}</p>}
-          <p className="note">{t.waterMapNote}</p>
+          <p className="note">{t.waterMapNote(spacing)}</p>
+          <p className="note">{t.waterSource}</p>
         </section>
 
         <section id="area-climate" className="area-sec" aria-labelledby="area-climate-h">
@@ -617,6 +639,8 @@ export default function Area() {
             (f.climate && (
               <>
                 <p className="city__lead">{t.climateText(nf(f.climate.rain), nf(f.climate.temp, 1), f.climate.growingMonths, nf(f.climate.frostDays), nf(f.climate.hottest), nf(f.climate.coldest), nf(f.climate.recordHot), nf(f.climate.recordCold))}</p>
+                {f.climate.shifted ? <p className="note">{t.heightFix(signed(f.climate.shifted), nf(f.relief?.mean ?? NaN), nf(f.climate.cellHeight ?? NaN))}</p> : null}
+                <p className="note">{t.climateSource}</p>
                 {seasons.mine === undefined ? (
                   <p className="note area-wait">{t.loading}</p>
                 ) : (
@@ -636,8 +660,9 @@ export default function Area() {
           <h2 id="area-fire-h" className="war__h2">
             {t.fireTitle}
           </h2>
-          {badge(RISK_CLASS[fire.risk], t.fire[fire.risk])}
+          {badge(RISK_CLASS[fire.risk], t.fire[fire.risk](areaText))}
           {wait('fires') ?? reasons(fire.why)}
+          <p className="note">{t.fireNote}</p>
           <p className="note">{t.sources.fires}</p>
           <h3 className="area-h3">{t.fires.title}</h3>
           {allFires === null ? (

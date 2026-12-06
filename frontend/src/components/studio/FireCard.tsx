@@ -147,7 +147,7 @@ export function FireCard({ fire, where, frame, x, y, town, war, smokeOn, onSmoke
           <>
             <p className="fire-cause__head">
               <strong>{w.cause[ex.cause].head}</strong>
-              <span className={`fire-cause__sure fire-cause__sure--${ex.confidence}`}>{w.confidence[ex.confidence]}</span>
+              <span className={`fire-cause__sure fire-cause__sure--${ex.confidence}`}>{w.strength[ex.confidence]}</span>
             </p>
             <p className="fire-cause__text">{w.cause[ex.cause].text}</p>
             {ex.evidence.length > 0 && (

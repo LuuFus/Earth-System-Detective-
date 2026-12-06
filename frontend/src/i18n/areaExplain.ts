@@ -226,9 +226,9 @@ const uk = {
     unknown: (name: string) => `ISRIC називає тип ґрунту «${name}», але опису цього типу в нас немає.`,
   },
   fires: {
-    title: 'Дні з пожежею',
-    text: (n: string) => `Скільки днів на рік супутник бачить тут вогонь: ≈ ${n}. Це оцінка: за останні 2 роки перевірено знімки NASA FIRMS одного дня на тиждень і перераховано на рік.`,
-    scale: 'Від 20 днів на рік — пожежі часті, 5–19 — бувають, менше 5 — рідкісні.',
+    title: 'Дні, коли супутник бачив вогонь',
+    text: (n: string) => `Скільки днів на рік супутник бачить вогонь у цій рамці: ≈ ${n}. Це оцінка: за останні 2 роки перевірено знімки NASA FIRMS одного дня на тиждень і перераховано на рік.`,
+    scale: 'Від 20 днів на рік — супутник бачив вогонь часто, 5–19 — іноді, менше 5 — рідко. Ці межі — орієнтир (правило грубого підрахунку), а не стандарт.',
     link: 'Кожна пожежа — у розділі «Пожежі»',
   },
   village: {
@@ -240,10 +240,10 @@ const uk = {
   water: {
     title: 'Ділянка під водою',
     text: (pct: string) =>
-      `${pct} ділянки супутники хоч раз бачили під водою з 1984 по 2021 рік. Сюди входить і постійна вода — річки, ставки, озера, — і місця, куди вода доходила в повені й розливи.`,
+      `${pct} ділянки супутники хоч раз бачили під водою з 1984 по 2021 рік. Сюди входить і постійна вода — річки, ставки, озера, — і місця, де вода бувала: повені, розливи, а ще озера й водосховища, рівень яких то росте, то спадає.`,
     share: (pct: string) => `${pct} ділянки`,
     always: 'Майже завжди — це 75% часу й більше; бувала — рідше.',
-    link: 'Зону повеней можна ввімкнути на знімку',
+    link: 'Воду, що бувала (оцінка), можна ввімкнути на знімку',
   },
   green: {
     title: 'Зелень улітку (NDVI)',
@@ -258,7 +258,7 @@ const uk = {
   sun: {
     title: 'Сонце',
     text: (sun: string) => `Скільки сонячної енергії в середньому за день падає на 1 м² землі: ${sun} кВт·год.`,
-    panels: (n: string, m: string) => `1 кВт панелей ≈ ${n} кВт·год на рік ≈ ${m}% того, що споживає звичайна квартира (~2000 кВт·год).`,
+    panels: (n: string, m: string) => `1 кВт панелей під нахилом 35° на південь ≈ ${n} кВт·год на рік (оцінка, зведена до PVGIS) ≈ ${m}% того, що споживає звичайна квартира (~2000 кВт·год — наше грубе припущення, не з джерела).`,
   },
 };
 
@@ -311,9 +311,9 @@ const en: typeof uk = {
     unknown: (name) => `ISRIC names the soil type "${name}", but we have no description of it.`,
   },
   fires: {
-    title: 'Days with fire',
-    text: (n) => `How many days a year the satellite sees fire here: ≈ ${n}. An estimate: NASA FIRMS pictures of one day a week over the last 2 years, scaled to a year.`,
-    scale: '20 days a year or more: fires are frequent; 5–19: they happen; under 5: they are rare.',
+    title: 'Days the satellite saw fire',
+    text: (n) => `How many days a year the satellite sees fire in this frame: ≈ ${n}. An estimate: NASA FIRMS pictures of one day a week over the last 2 years, scaled to a year.`,
+    scale: '20 days a year or more: the satellite often saw fire; 5–19: sometimes; under 5: rarely. These cut-offs are a rule of thumb, not a standard.',
     link: 'Each fire is in the "Fires" section',
   },
   village: {
@@ -324,10 +324,10 @@ const en: typeof uk = {
   },
   water: {
     title: 'The area under water',
-    text: (pct) => `Satellites saw ${pct} of the area under water at least once from 1984 to 2021. This counts both lasting water — rivers, ponds, lakes — and the places floods and spills reached.`,
+    text: (pct) => `Satellites saw ${pct} of the area under water at least once from 1984 to 2021. This counts both lasting water — rivers, ponds, lakes — and the places where water came at times: floods, spills, and lakes and reservoirs that rise and fall.`,
     share: (pct) => `${pct} of the area`,
     always: 'Nearly always means 75% of the time or more; at times means less.',
-    link: 'The flood zone can be shown on the picture',
+    link: 'Water seen at times (estimate) can be shown on the picture',
   },
   green: {
     title: 'Summer greenness (NDVI)',
@@ -342,7 +342,7 @@ const en: typeof uk = {
   sun: {
     title: 'Sun',
     text: (sun) => `How much solar energy falls on 1 m² of ground on an average day: ${sun} kWh.`,
-    panels: (n, m) => `1 kW of panels ≈ ${n} kWh a year ≈ ${m}% of what an ordinary flat uses (~2000 kWh).`,
+    panels: (n, m) => `1 kW of panels tilted 35° to the south ≈ ${n} kWh a year (an estimate, scaled to PVGIS) ≈ ${m}% of what an ordinary flat uses (~2000 kWh — our own rough assumption, not from a source).`,
   },
 };
 

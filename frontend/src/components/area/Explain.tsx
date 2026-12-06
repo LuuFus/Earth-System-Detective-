@@ -16,7 +16,7 @@ import { HeightPicture } from './HeightPicture';
 export type StatId = 'height' | 'rain' | 'temp' | 'humus' | 'soilType' | 'fires' | 'village' | 'water' | 'green' | 'sun';
 
 /** The soil type from ISRIC: still asked for, not answered, or named. */
-export type SoilTypeAnswer = { status: 'wait' | 'none' | 'ok'; name: string | null };
+export type SoilTypeAnswer = { status: 'wait' | 'none' | 'down' | 'ok'; name: string | null; probability: number; others: [string, number][] };
 
 type N = (n: number, digits?: number) => string;
 
@@ -31,7 +31,7 @@ const yearMean = (c: ClimateYear) => {
  */
 const KYIV_MEAN = yearMean(KYIV_CLIMATE);
 
-/** What an ordinary flat uses in a year, kWh. */
+/** What an ordinary flat uses in a year, kWh: a rough figure of ours, not from a source (the panel says so). */
 const FLAT_KWH = 2000;
 
 type Stop = { at: number; label: string };
@@ -146,11 +146,11 @@ export function Explain({ id, facts, wrb, nf, seasons, noRiverKm = null }: { id:
       );
     }
     case 'soilType':
-      return panel(wrb.name ? `${x.soil.title}: ${wrbName(wrb.name, lang)}` : x.soil.title, <SoilBody wrb={wrb} />);
+      return panel(wrb.name ? `${x.soil.title}: ${t.soilTypeValue(wrbName(wrb.name, lang), nf(wrb.probability), wrb.probability < 50)}` : x.soil.title, <SoilBody wrb={wrb} nf={nf} />);
     case 'fires': {
       const fire = fireRisk(facts as AreaFacts);
       // Heat on most days is a flare or a plant: then the usual scale of fires does not apply.
-      const flare = fire.why.find((w) => w.k === 'fireStatic');
+      const flare = fire.why.find((w) => w.k === 'fireStatic' || w.k === 'fireWeekly');
       return panel(
         x.fires.title,
         <>
@@ -158,6 +158,7 @@ export function Explain({ id, facts, wrb, nf, seasons, noRiverKm = null }: { id:
             <>
               <p>{x.fires.text(nf(fire.perYear))}</p>
               <p>{flare ? t.why(flare, nf) : x.fires.scale}</p>
+              <p className="note">{t.fireNote}</p>
             </>
           ) : (
             gap('fires')
@@ -240,11 +241,12 @@ export function Explain({ id, facts, wrb, nf, seasons, noRiverKm = null }: { id:
 }
 
 /** The soil type: its photo with the credit, what it is good and bad for, and where it is found. */
-function SoilBody({ wrb }: { wrb: SoilTypeAnswer }) {
+function SoilBody({ wrb, nf }: { wrb: SoilTypeAnswer; nf: N }) {
   const x = useExplainText().soil;
   const t = useAreaText();
   const { lang } = useI18n();
   if (wrb.status === 'wait') return <p className="note area-wait">{t.soilTypeWait}</p>;
+  if (wrb.status === 'down') return <p className="note">{t.soilTypeDown}</p>;
   if (!wrb.name) return <p className="note">{t.soilTypeNone}</p>;
   const traits = SOIL_TRAITS[wrb.name];
   if (!traits) return <p>{x.unknown(wrb.name)}</p>;
@@ -280,6 +282,7 @@ function SoilBody({ wrb }: { wrb: SoilTypeAnswer }) {
         {list(traits.minus, 'minus')}
         <h4>{x.where}</h4>
         <p>{traits.where[lang]}</p>
+        {wrb.others.length > 0 && <p>{t.soilTypeNext(wrb.others.map(([n, p]) => `${wrbName(n, lang)} ${nf(p)}%`).join(', '))}</p>}
         {photo && <p className="note">{x.photoNote}</p>}
         <p className="note">{x.model}</p>
       </div>

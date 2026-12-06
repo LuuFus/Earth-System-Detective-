@@ -8,6 +8,8 @@ type Words = {
   loading: string;
   failed: string;
   confidence: Record<Confidence, string>;
+  /** How strong the signs behind the "probably burned" line are (never "confident": signs are not a cause). */
+  strength: Record<Confidence, string>;
   cause: Record<CauseId, { head: string; text: string }>;
   because: string;
   unknown: string;
@@ -24,6 +26,7 @@ const uk: Words = {
   loading: 'Перевіряю тип земель, попередні дні, фронт і заводи поруч…',
   failed: 'Не вдалося прочитати дані про цю пожежу. Спробуйте ще раз пізніше.',
   confidence: { high: 'Впевнено', medium: 'Ймовірно', low: 'Можливо', none: 'Мало даних' },
+  strength: { high: 'ознаки сильні', medium: 'ознаки помірні', low: 'ознаки слабкі', none: 'ознак майже немає' },
   cause: {
     volcano: { head: 'Вулкан', text: 'Це не пожежа: супутник бачить жар розпеченої лави або кратера.' },
     flare: { head: 'Газовий факел або завод', text: 'Тепло в цьому самому місці видно день у день — так світять факели нафтогазових родовищ, металургійні й хімічні заводи, а не пожежа, що згорає за кілька днів.' },
@@ -72,7 +75,7 @@ const uk: Words = {
   evidence: (e, nf, date) => {
     switch (e.k) {
       case 'volcano':
-        return `За ${nf(e.km)} км — вулкан, лава якого постійно світиться для супутників.`;
+        return `За ${nf(e.km)} км від пожежі — вулкан, лава якого постійно світиться для супутників.`;
       case 'persist':
         return `У цьому самому квадратному кілометрі тепло було в ${e.hot} з ${e.sampled} перевірених днів за останні два місяці.`;
       case 'notPersist':
@@ -82,7 +85,7 @@ const uk: Words = {
       case 'refineryStruck':
         return `${e.name} атаковано ${date(e.date)} (дані про удари по НПЗ).`;
       case 'strike':
-        return `${date(e.date)} за ${nf(e.km)} км — ${e.title}.`;
+        return `${date(e.date)} за ${nf(e.km)} км від пожежі — ${e.title}.`;
       case 'front':
         return `Від пожежі до окупованої території того тижня ${nf(e.km)} км (DeepState).`;
       case 'border':
@@ -131,6 +134,7 @@ const en: Words = {
   loading: 'Checking the land, the earlier days, the front and plants nearby…',
   failed: 'Could not read the data about this fire. Please try again later.',
   confidence: { high: 'Confident', medium: 'Likely', low: 'Possible', none: 'Too little data' },
+  strength: { high: 'the signs are strong', medium: 'the signs are moderate', low: 'the signs are weak', none: 'almost no signs' },
   cause: {
     volcano: { head: 'A volcano', text: 'Not a fire: the satellite sees the heat of glowing lava or a crater.' },
     flare: { head: 'A gas flare or a plant', text: 'Heat at this very spot shows day after day — that is how oil and gas field flares, steel works and chemical plants look, not a fire that burns out in a few days.' },
@@ -179,7 +183,7 @@ const en: Words = {
   evidence: (e, nf, date) => {
     switch (e.k) {
       case 'volcano':
-        return `${nf(e.km)} km away is a volcano whose lava glows for the satellites all the time.`;
+        return `${nf(e.km)} km from the fire is a volcano whose lava glows for the satellites all the time.`;
       case 'persist':
         return `This very square kilometre was hot on ${e.hot} of ${e.sampled} checked days of the last two months.`;
       case 'notPersist':
@@ -189,7 +193,7 @@ const en: Words = {
       case 'refineryStruck':
         return `${e.name} was attacked on ${date(e.date)} (refinery strike data).`;
       case 'strike':
-        return `${date(e.date)}, ${nf(e.km)} km away: ${e.title}.`;
+        return `${date(e.date)}, ${nf(e.km)} km from the fire: ${e.title}.`;
       case 'front':
         return `The occupied territory that week was ${nf(e.km)} km from the fire (DeepState).`;
       case 'border':

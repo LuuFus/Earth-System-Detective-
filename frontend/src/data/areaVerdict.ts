@@ -7,6 +7,7 @@ import type { LandClass } from './fireCause';
 import { centre, lowOverRiver, type AreaFacts, type Climate } from './area';
 import { bearingDeg, compass } from './areaPlaces';
 import type { Soil } from './soil';
+import type { FireDay } from './areaFires';
 
 export type Level = 'good' | 'fair' | 'poor' | 'unknown';
 export type Risk = 'high' | 'medium' | 'low' | 'none' | 'unknown';
@@ -161,6 +162,8 @@ export function floodRisk(f: AreaFacts): { risk: Risk; why: Why[] } {
     up(2);
   }
   const low = r && f.heights ? lowOverRiver(r, f.heights.bed) : null;
+  // The grid's spacing, km: a valley floor narrower than it is not resolved.
+  const spacing = r ? Math.round(r.spacingKm * 10) / 10 : 0;
   if (river) {
     const name = river.name || '—';
     if (river.km === 0) why.push({ k: 'riverThrough', sign: 0, v: { name } });
@@ -178,7 +181,7 @@ export function floodRisk(f: AreaFacts): { risk: Risk; why: Why[] } {
         why.push({ k: 'midBand', sign: 0, v: { pct: Math.round(low.mid * 100), name } });
         up(1);
       }
-      if (low.low < 0.03 && low.mid < 0.05 && Number.isFinite(low.minAbove)) why.push({ k: 'highAbove', sign: 1, v: { m: Math.round(low.minAbove), name } });
+      if (low.low < 0.03 && low.mid < 0.05 && Number.isFinite(low.minAbove)) why.push({ k: 'highAbove', sign: 1, v: { m: Math.round(low.minAbove), name, km: spacing } });
     }
   }
   // Dams and reservoirs: water standing above the river near the area.
@@ -215,6 +218,31 @@ function damBreak(f: AreaFacts, low: ReturnType<typeof lowOverRiver>): Why | nul
 
 // ---------- fire ----------
 
+/**
+ * Whether the days with fire show heat at one spot (a flare, a plant): on at least 70% of those days
+ * a detection lies within about 1 km of the same place. Without the points of the days it cannot be told.
+ */
+export function heatAtOneSpot(days: FireDay[] | undefined): boolean {
+  if (!days?.length) return false;
+  // 0.01° cells (about 1 km); a day counts for a cell and its eight neighbours.
+  const perCell = new Map<string, number>();
+  for (const d of days) {
+    const cells = new Set<string>();
+    for (const p of d.pts) {
+      const i = Math.round(p.lat * 100);
+      const j = Math.round(p.lon * 100);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) cells.add(`${i + a},${j + b}`);
+    }
+    for (const c of cells) perCell.set(c, (perCell.get(c) ?? 0) + 1);
+  }
+  return Math.max(...perCell.values()) / days.length >= 0.7;
+}
+
+/**
+ * How often a satellite saw fire inside the frame (not a wildfire danger rating: a bigger frame catches
+ * more fires, and most detections in Ukraine are stubble burning and war). The 5 and 20 days a year
+ * cut-offs are a rule of thumb, not a standard.
+ */
 export function fireRisk(f: AreaFacts): { risk: Risk; perYear: number; why: Why[] } {
   const h = f.fires;
   const why: Why[] = [];
@@ -223,11 +251,13 @@ export function fireRisk(f: AreaFacts): { risk: Risk; perYear: number; why: Why[
   const perYear = Math.round(share * 365);
   const forest = landShare(f, ['forest', 'savanna', 'shrub', 'grass']);
   if (share > 0.5) {
-    // Heat on most days: a flare or a plant, not wildfires.
-    why.push({ k: 'fireStatic', sign: 0, v: { days: h.fireDays, sampled: h.sampled } });
-    return { risk: 'low', perYear, why };
-  }
-  if (!h.fireDays) why.push({ k: 'noFires', sign: 1, v: { sampled: h.sampled } });
+    // Heat on most days: a flare or a plant only when it is seen at the same spot; otherwise many fires are as likely.
+    if (heatAtOneSpot(h.days)) {
+      why.push({ k: 'fireStatic', sign: 0, v: { days: h.fireDays, sampled: h.sampled } });
+      return { risk: 'low', perYear, why };
+    }
+    why.push({ k: 'fireWeekly', sign: -1, v: { days: h.fireDays, sampled: h.sampled } });
+  } else if (!h.fireDays) why.push({ k: 'noFires', sign: 1, v: { sampled: h.sampled } });
   else why.push({ k: 'fireDays', sign: -1, v: { days: h.fireDays, sampled: h.sampled, perYear } });
   if (forest >= 0.4 && h.fireDays) why.push({ k: 'fuel', sign: -1, v: { pct: Math.round(forest * 100) } });
   const c = f.climate;
@@ -242,12 +272,31 @@ export function landShare(f: AreaFacts, classes: LandClass[]): number {
   return (f.land?.shares ?? []).filter(([k]) => classes.includes(k)).reduce((a, [, v]) => a + v, 0);
 }
 
-export function terrain(f: AreaFacts): { level: 'flat' | 'gentle' | 'moderate' | 'steep' | 'unknown'; why: Why[] } {
+/**
+ * How steep the ground is. The slopes are averaged between grid points several km apart, so a mountain
+ * frame can show gentle ones: the relief range (highest minus lowest sample) lifts the level too:
+ * 600 m and more is at least steep (mountainous), 250 m and more at least moderate (hilly).
+ */
+export function terrain(f: AreaFacts): { level: 'flat' | 'gentle' | 'moderate' | 'steep' | 'unknown'; range: number; why: Why[] } {
   const r = f.relief;
-  if (!r) return { level: 'unknown', why: [] };
+  if (!r) return { level: 'unknown', range: NaN, why: [] };
   const s = r.slopeMedian;
-  const level = s < 3 ? 'flat' : s < 8 ? 'gentle' : s < 15 ? 'moderate' : 'steep';
-  return { level, why: [{ k: `slope_${level}`, sign: level === 'steep' ? -1 : level === 'moderate' ? 0 : 1, v: { median: Math.round(s * 10) / 10, max: Math.round(r.slopeMax), min: Math.round(r.min), maxH: Math.round(r.max) } }] };
+  const range = r.max - r.min;
+  const bySlope = s < 3 ? 0 : s < 8 ? 1 : s < 15 ? 2 : 3;
+  const byRange = range >= 600 ? 3 : range >= 250 ? 2 : 0;
+  const rank = Math.max(bySlope, byRange);
+  const level = (['flat', 'gentle', 'moderate', 'steep'] as const)[rank];
+  return {
+    level,
+    range,
+    why: [
+      {
+        k: `slope_${level}`,
+        sign: level === 'steep' ? -1 : level === 'moderate' ? 0 : 1,
+        v: { median: Math.round(s * 10) / 10, max: Math.round(r.slopeMax), min: Math.round(r.min), maxH: Math.round(r.max), range: Math.round(range), km: Math.round(r.spacingKm * 10) / 10, points: r.points },
+      },
+    ],
+  };
 }
 
 export function rainLevel(c: Climate): 'desert' | 'dry' | 'enough' | 'wet' | 'veryWet' {
@@ -306,7 +355,7 @@ export function houseVerdict(f: AreaFacts): Verdict {
   if (t.level === 'steep') {
     fair = true;
     why.push({ k: 'steep', sign: -1 });
-  } else if (t.level === 'flat' || t.level === 'gentle') why.push({ k: 'flatGround', sign: 1 });
+  } else if (t.level === 'flat' && t.range < 100) why.push({ k: 'flatGround', sign: 1 });
   if (fire.risk === 'high' && landShare(f, ['forest', 'shrub', 'savanna', 'grass']) >= 0.4) {
     fair = true;
     why.push({ k: 'wildfire', sign: -1, v: { perYear: fire.perYear } });
@@ -315,11 +364,12 @@ export function houseVerdict(f: AreaFacts): Verdict {
   const place = f.osm?.places[0];
   if (place) {
     const dir = compass(bearingDeg(centre(f.box), place));
-    if (place.km <= 3 || place.inside) why.push({ k: 'villageNear', sign: 1, v: { name: place.name, km: Math.round(place.km * 10) / 10, dir } });
+    // Shops, a school and power are claimed only for a town or a city; a village or hamlet is just named (it may be abandoned).
+    if (place.km <= 3 || place.inside) why.push({ k: place.kind === 'town' || place.kind === 'city' ? 'villageNear' : 'settlementNear', sign: place.kind === 'town' || place.kind === 'city' ? 1 : 0, v: { name: place.name, km: Math.round(place.km * 10) / 10, dir, kind: place.kind } });
     else if (place.km > 15) {
       fair = true;
       why.push({ k: 'remote', sign: -1, v: { name: place.name, km: Math.round(place.km), dir } });
-    } else why.push({ k: 'villageAt', sign: 0, v: { name: place.name, km: Math.round(place.km), dir } });
+    } else why.push({ k: 'villageAt', sign: 0, v: { name: place.name, km: Math.round(place.km), dir, kind: place.kind } });
   }
   if (f.osm?.linesKnown) {
     const { roadKm, powerKm, roadCrosses, powerCrosses } = f.osm;
@@ -390,7 +440,8 @@ export function farmVerdict(f: AreaFacts, wrb: string | null): Verdict {
     } else if (rl === 'dry') {
       fair = true;
       why.push({ k: 'rainDry', sign: -1, v: { rain: Math.round(c.rain) } });
-    } else why.push({ k: 'rainOk', sign: 1, v: { rain: Math.round(c.rain) } });
+    } else if (c.hottest > 30 && c.rain < 550) why.push({ k: 'rainOkDroughty', sign: 0, v: { rain: Math.round(c.rain), hot: Math.round(c.hottest) } });
+    else why.push({ k: 'rainOk', sign: 1, v: { rain: Math.round(c.rain) } });
     if (c.growingMonths <= 3) {
       bad = true;
       why.push({ k: 'shortSeason', sign: -1, v: { months: c.growingMonths } });
@@ -417,13 +468,21 @@ export function farmVerdict(f: AreaFacts, wrb: string | null): Verdict {
   return { level: pick(bad, fair), why };
 }
 
-/** Solar panels: how much the sun gives, and a rough yield of a 1 kW panel set. */
+/**
+ * Solar panels: the sun on the ground and the yield of 1 kW of panels a year.
+ * The yield is scaled to PVGIS (EU JRC) for a panel tilted 35° to the south with 14% losses: for five
+ * Ukrainian places (Kyiv, Odesa steppe, Verkhovyna, Chernihiv, Lutsk) PVGIS gave about 1.15 times the
+ * "sun x 365 x 0.8" figure of this site (flat ground, 80% reaches the socket), so the factor is
+ * 0.8 x 1.15 = 0.92. Verdict in kWh per kW a year: 1250 and more worth it, 950 to 1249 moderate, less
+ * "less sun" (PVGIS: Berlin about 1060, Madrid about 1630; Kyiv comes out about 1115, Lutsk about 1065).
+ */
+export const SOLAR_FACTOR = 0.92;
+
 export function solarVerdict(f: AreaFacts): Verdict & { kwhPerKw: number } {
   const c = f.climate;
   if (!c || !Number.isFinite(c.sun)) return { level: 'unknown', why: [], kwhPerKw: NaN };
-  // Peak-sun hours times days times a usual system loss (about 80% reaches the socket).
-  const kwhPerKw = Math.round(c.sun * 365 * 0.8);
-  const level: Level = c.sun >= 4.5 ? 'good' : c.sun >= 3.2 ? 'fair' : 'poor';
+  const kwhPerKw = Math.round(c.sun * 365 * SOLAR_FACTOR);
+  const level: Level = kwhPerKw >= 1250 ? 'good' : kwhPerKw >= 950 ? 'fair' : 'poor';
   return { level, kwhPerKw, why: [{ k: 'sun', sign: level === 'good' ? 1 : level === 'fair' ? 0 : -1, v: { sun: Math.round(c.sun * 10) / 10, kwh: kwhPerKw } }] };
 }
 

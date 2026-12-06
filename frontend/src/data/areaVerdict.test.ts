@@ -28,7 +28,7 @@ function relief(at: (i: number, j: number) => number, slope = 0.8): Relief {
   const grid = [];
   for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) grid.push({ lat: box.s + ((i + 0.5) / 9) * (box.n - box.s), lon: box.w + ((j + 0.5) / 9) * (box.e - box.w), h: at(i, j) });
   const hs = grid.map((g) => g.h);
-  return { min: Math.min(...hs), max: Math.max(...hs), mean: hs.reduce((a, x) => a + x, 0) / hs.length, slopeMax: slope * 3, slopeMedian: slope, points: 81, grid };
+  return { min: Math.min(...hs), max: Math.max(...hs), mean: hs.reduce((a, x) => a + x, 0) / hs.length, slopeMax: slope * 3, slopeMedian: slope, points: 81, spacingKm: 4.4, grid };
 }
 const plateau = relief(() => 118);
 const river = (km: number, h = 95, name = 'Хорол') => ({ name, km, lat: 49.35, lon: 33.78, points: [{ lat: 49.35, lon: 33.78, h }] });
@@ -150,8 +150,68 @@ describe('fire', () => {
 
   it('reads heat on most days as a flare, not wildfires', () => {
     const r = fireRisk(field({ fires: { sampled: 100, fireDays: 80, detections: 300, years: 2, from: '', to: '', days: [] } }));
+    // Heat on most days with no location to check: not called a flare, and not rated rare.
+    expect(r.risk).toBe('high');
+    expect(r.why[0].k).toBe('fireWeekly');
+  });
+
+  it('reads heat on most days at one spot as a flare or a plant', () => {
+    const days = Array.from({ length: 80 }, (_, i) => ({ date: `d${i}`, pts: [{ lat: 49.35 + (i % 2) * 0.0005, lon: 33.78, frp: 5, night: false }] }));
+    const r = fireRisk(field({ fires: { sampled: 100, fireDays: 80, detections: 80, years: 2, from: '', to: '', days } }));
     expect(r.risk).toBe('low');
     expect(r.why[0].k).toBe('fireStatic');
+  });
+
+  it('heat on most days in different places is not a flare', () => {
+    const days = Array.from({ length: 80 }, (_, i) => ({ date: `d${i}`, pts: [{ lat: 49.3 + (i % 20) * 0.004, lon: 33.7 + (i % 7) * 0.02, frp: 5, night: false }] }));
+    const r = fireRisk(field({ fires: { sampled: 100, fireDays: 80, detections: 80, years: 2, from: '', to: '', days } }));
+    expect(r.risk).toBe('high');
+    expect(r.why[0].k).toBe('fireWeekly');
+  });
+});
+
+describe('terrain from a coarse grid', () => {
+  it('a mountain frame with gentle averaged slopes is still steep', () => {
+    const t = terrain(field({ relief: relief((i) => 400 + 175 * i, 3.9) }));
+    expect(t.level).toBe('steep');
+    expect(t.range).toBeGreaterThanOrEqual(600);
+  });
+
+  it('a relief range of 250 m is at least hilly', () => {
+    expect(terrain(field({ relief: relief((i) => 100 + 35 * i, 1) })).level).toBe('moderate');
+  });
+
+  it('says "easy to build on" only for flat ground with a small range', () => {
+    expect(houseVerdict(field()).why.map((w) => w.k)).toContain('flatGround');
+    expect(houseVerdict(field({ relief: relief((i) => 100 + 15 * i, 1) })).why.map((w) => w.k)).not.toContain('flatGround');
+  });
+});
+
+describe('solar', () => {
+  it('scales the yield to PVGIS for a tilted panel (x 0.92)', () => {
+    expect(solarVerdict(field({ climate: { ...steppe, sun: 3.17 } })).kwhPerKw).toBe(1064);
+  });
+
+  it('Lutsk is moderate, Kyiv moderate, a sunny south is worth it, a grey north is less sun', () => {
+    expect(solarVerdict(field({ climate: { ...steppe, sun: 3.17 } })).level).toBe('fair');
+    expect(solarVerdict(field({ climate: { ...steppe, sun: 3.32 } })).level).toBe('fair');
+    expect(solarVerdict(field({ climate: { ...steppe, sun: 4.2 } })).level).toBe('good');
+    expect(solarVerdict(field({ climate: { ...steppe, sun: 2.5 } })).level).toBe('poor');
+  });
+});
+
+describe('settlements and rain words', () => {
+  const near = (kind: 'town' | 'village' | 'hamlet') => field({ osm: { ...field().osm!, places: [{ name: 'Х', kind, km: 1.2, lat: 49.36, lon: 33.8, inside: false }] } });
+  it('claims shops and a school only for a town or a city', () => {
+    expect(houseVerdict(near('town')).why.map((w) => w.k)).toContain('villageNear');
+    expect(houseVerdict(near('hamlet')).why.map((w) => w.k)).toContain('settlementNear');
+    expect(houseVerdict(near('village')).why.map((w) => w.k)).not.toContain('villageNear');
+  });
+
+  it('says droughts are common when it is hot and the rain is under 550 mm', () => {
+    const hot = { ...steppe, rain: 481, hottest: 36 };
+    expect(farmVerdict(field({ climate: hot }), 'Chernozems').why.map((w) => w.k)).toContain('rainOkDroughty');
+    expect(farmVerdict(field(), 'Chernozems').why.map((w) => w.k)).toContain('rainOk');
   });
 });
 

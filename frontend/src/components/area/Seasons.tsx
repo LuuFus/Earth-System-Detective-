@@ -81,6 +81,7 @@ export function Seasons({ mine, source, far, city, nf }: SeasonsProps) {
         })}
       </div>
       {summaryText && <p className="city__lead">{summaryText}</p>}
+      {source === 'era5' && (far || city) && <p className="note">{s.compareNote}</p>}
       {source === 'power' && <p className="note">{s.fallbackNote}</p>}
       <p className="note">{source === 'era5' ? s.source : t.sources.climate}</p>
     </div>

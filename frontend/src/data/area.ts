@@ -141,6 +141,8 @@ export type Relief = {
   slopeMax: number;
   slopeMedian: number;
   points: number;
+  /** The distance between neighbouring grid points, km (the slopes are averaged over it). */
+  spacingKm: number;
   /** The grid: each point and its height (for "how much of the area lies low over the river"). */
   grid: { lat: number; lon: number; h: number }[];
 };
@@ -197,6 +199,7 @@ export async function reliefIn(b: Box): Promise<Relief | null> {
     slopeMax: slopes[slopes.length - 1] ?? 0,
     slopeMedian: slopes[slopes.length >> 1] ?? 0,
     points: h.length,
+    spacingKm: Math.max(dx, dy) / 1000,
     grid: pts.map((p, i) => ({ ...p, h: h[i] })),
   };
 }
@@ -208,7 +211,11 @@ export type Climate = {
   rainMonths: number[]; // mm each month
   temp: number; // °C, yearly mean
   tempMonths: number[]; // °C, monthly means
-  /** Monthly means of the daily highest and lowest temperature, °C (NaN where NASA gave none). */
+  /**
+   * Monthly means of the daily highest and lowest temperature, °C. NASA POWER's climatology has no
+   * parameter for them (T2M_MAX_AVG and T2M_MIN_AVG are the yearly extremes, not the usual day and
+   * night), so these are NaN and the seasons fallback shows only the mean temperature and rain.
+   */
   dayMonths: number[];
   nightMonths: number[];
   /** The hottest day and the coldest night of a usual year (the mean of each year's extreme), °C. */
@@ -249,7 +256,8 @@ export function atHeight(c: Climate & { cellHeight: number }, height: number): C
     hottest: c.hottest + dt,
     coldest: c.coldest + dt,
     growingMonths: tempMonths.filter((t) => t >= 5).length,
-    // Each degree colder adds about nine frosty days a year, up to every day.
+    // A rough rule of ours, not from a source: each degree colder adds about nine frosty days a year,
+    // up to every day. The page says so next to the correction.
     frostDays: Math.min(365, Math.max(0, c.frostDays - dt * 9)),
     shifted: dt,
   };
@@ -267,6 +275,9 @@ export async function climateAt(lat: number, lon: number): Promise<(Climate & { 
     const ok = (v: number | undefined) => (Number.isFinite(v) && v! > -900 ? v! : NaN);
     const rainMonths = MONTHS.map((m, i) => ok(p.PRECTOTCORR[m]) * DAYS[i]);
     const tempMonths = MONTHS.map((m) => ok(p.T2M[m]));
+    // T2M_MAX_AVG / T2M_MIN_AVG are the mean of each year's warmest day / coldest night of the month
+    // (Kyiv: July 32.6 and January -21.8 °C, against ERA5 means of 26.5 and -3.0): fine for "the hottest
+    // day of a usual year", wrong for a usual day or night.
     const maxMonths = MONTHS.map((m) => ok(p.T2M_MAX_AVG?.[m]));
     const minMonths = MONTHS.map((m) => ok(p.T2M_MIN_AVG?.[m]));
     return {
@@ -274,8 +285,8 @@ export async function climateAt(lat: number, lon: number): Promise<(Climate & { 
       rainMonths,
       temp: ok(p.T2M.ANN),
       tempMonths,
-      dayMonths: maxMonths,
-      nightMonths: minMonths,
+      dayMonths: MONTHS.map(() => NaN),
+      nightMonths: MONTHS.map(() => NaN),
       hottest: Math.max(...maxMonths.filter(Number.isFinite)),
       coldest: Math.min(...minMonths.filter(Number.isFinite)),
       recordHot: ok(p.T2M_MAX?.ANN),
@@ -378,7 +389,7 @@ export type Osm = {
   power: LatLon[][];
   /** The sea coast around the box, same cut. */
   coast: LatLon[][];
-  /** Lakes and reservoirs of 20 km² and more (by their bounds) within the wide box. */
+  /** Lakes and reservoirs of 20 km² and more (by their bounds, so a long thin one can pass) within the wide box. */
   lakes: { name: string; km2: number; lat: number; lon: number }[];
   /** Protected areas over the box, with the share of the box their bounds cover (an overestimate). */
   protectedAreas: { name: string; share: number }[];
@@ -394,11 +405,23 @@ type OsmEl = {
   geometry?: { lat: number; lon: number }[];
 };
 
+const boxText4 = (b: Box) => `${b.s.toFixed(4)},${b.w.toFixed(4)},${b.n.toFixed(4)},${b.e.toFixed(4)}`;
 const bb = (b: Box, pad: number) => `${(b.s - pad).toFixed(4)},${(b.w - pad).toFixed(4)},${(b.n + pad).toFixed(4)},${(b.e + pad).toFixed(4)}`;
+
+/** The box padded by `km` on every side: degrees of longitude are shorter by cos(latitude), so each axis is converted on its own. */
+export function padKm(b: Box, km: number): Box {
+  const dLat = km / KM;
+  // At the pole-ward edge, where a degree of longitude is the shortest.
+  const dLon = km / (KM * Math.max(0.05, Math.cos((Math.min(89, Math.max(Math.abs(b.s), Math.abs(b.n))) * Math.PI) / 180)));
+  return { s: b.s - dLat, w: b.w - dLon, n: b.n + dLat, e: b.e + dLon };
+}
+
+/** How far around the area the settlements, dams and lakes are searched, km (one number for the code and the text). */
+export const AROUND_KM = 35;
 
 export async function osmAround(b: Box): Promise<Osm | null> {
   const c = centre(b);
-  const wide = bb(b, 0.35);
+  const wide = boxText4(padKm(b, AROUND_KM));
   // Two light requests that fail apart: what is around (places, dams, reservoirs, protected land),
   // and the lines (rivers, main roads, power lines), their geometry cut to a few km around the box
   // (whole roads near a city made the answer a megabyte and the servers gave up).
@@ -539,7 +562,7 @@ export async function photonPlaces(b: Box): Promise<Place[] | null> {
   try {
     const ctl = new AbortController();
     const timer = window.setTimeout(() => ctl.abort(), 15_000);
-    const r = await fetch(`https://photon.komoot.io/reverse?lat=${c.lat.toFixed(5)}&lon=${c.lon.toFixed(5)}&limit=12&radius=35&lang=default&${tags}`, { signal: ctl.signal });
+    const r = await fetch(`https://photon.komoot.io/reverse?lat=${c.lat.toFixed(5)}&lon=${c.lon.toFixed(5)}&limit=12&radius=${AROUND_KM}&lang=default&${tags}`, { signal: ctl.signal });
     window.clearTimeout(timer);
     if (!r.ok) return null;
     const d = (await r.json()) as { features?: { geometry: { coordinates: [number, number] }; properties: { name?: string; osm_value?: string } }[] };
