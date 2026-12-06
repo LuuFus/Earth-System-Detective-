@@ -1475,7 +1475,7 @@ export default function MapPage() {
   const fmtFrame = useCallback(
     (i: number) => {
       const f = frames[Math.round(i)];
-      return f ? new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(f.time)) : '';
+      return f ? new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(new Date(f.time)) : '';
     },
     [frames, locale],
   );
@@ -1493,7 +1493,7 @@ export default function MapPage() {
   }, [frames]);
   const fmtAir = (i: number) => {
     const f = airq?.[Math.round(i)];
-    return f ? new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(f.time) : '';
+    return f ? new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(f.time) : '';
   };
   const airDays = useMemo(() => {
     const out: number[] = [];

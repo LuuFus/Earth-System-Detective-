@@ -42,7 +42,7 @@ const S = {
   ghg: { name: 'Initiative on GHG Accounting of War', url: 'https://planetarysecurityinitiative.org/news/climate-damage-caused-russias-war-ukraine-1' },
   forests: { name: { uk: 'Держлісагентство', en: 'State Forest Resources Agency' }, url: 'https://forest.gov.ua/en/news/at-the-uns-main-global-forest-forum-in-new-york-the-consequences-of-russian-aggression-for-ukraines-forest-ecosystems-were-discussed' },
   mines: { name: { uk: 'ДСНС', en: 'State Emergency Service of Ukraine' }, url: 'https://mediacenter.org.ua/nearly-a-quarter-of-ukraine-s-territory-contaminated-with-explosives-ses-officials-say/' },
-  firms: { name: 'NASA FIRMS', url: 'https://firms.modaps.eosdis.nasa.gov/' },
+  firms: { name: 'NASA FIRMS, архів для України', url: 'https://firms.modaps.eosdis.nasa.gov/country/' },
 };
 
 const nasaCredit: Text = {
@@ -157,7 +157,7 @@ export const WAR_TOPICS: WarTopic[] = [
       en: 'Shelling sets forests, steppe and fields alight, and mines keep them from being put out or restored for years. NASA satellites see this fire every day — the band of fires moves with the front line.',
     },
     facts: [
-      { text: { uk: 'У 2022 році супутники зафіксували 25 114 осередків вогню на півдні й сході країни за 280 днів від початку вторгнення.', en: 'In 2022 satellites recorded 25,114 fire detections in the south and east of the country in the 280 days after the invasion began.' }, source: S.firms },
+      { text: { uk: 'У 2022 році супутник Suomi NPP (прилад VIIRS) зафіксував в Україні 44 371 точку вогню на рослинності — у півтора раза більше, ніж у 2021-му (29 766). Це наш підрахунок за архівом NASA FIRMS для України: лише пожежі рослинності, номінальна й висока впевненість.', en: 'In 2022 the Suomi NPP satellite (VIIRS) recorded 44,371 vegetation fire detections in Ukraine — one and a half times as many as in 2021 (29,766). Our count from the NASA FIRMS archive for Ukraine: vegetation fires only, nominal and high confidence.' }, source: S.firms },
       { text: { uk: 'Майже третина лісів України зазнала пошкоджень різного ступеня; на підконтрольній території війна спричинила лісові пожежі на ≈ 40 000 га.', en: 'Nearly a third of Ukraine’s forests have been damaged to some degree; on Ukrainian-controlled land the war has caused forest fires over about 40,000 ha.' }, source: S.forests },
       { text: { uk: 'Близько 450 000 га лісів забруднені вибухонебезпечними предметами.', en: 'About 450,000 ha of forest are contaminated with explosive ordnance.' }, source: S.forests },
       { text: { uk: 'Ландшафтні пожежі дали 49,4 млн т CO₂-екв — 21% усіх викидів війни за три роки.', en: 'Landscape fires released 49.4 million t of CO₂-equivalent — 21% of the war’s emissions over three years.' }, source: S.ghg },

@@ -25,7 +25,7 @@ type Props = {
 };
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
-/** WHO 2021 air quality guidelines (24 h; ozone 8 h), µg/m³. */
+/** WHO 2021 air quality guidelines (24 h; ozone 8 h), µg/m³; dust 25 is our own mark, not a WHO value. The model value is one hour. */
 const WHO = { no2: 25, so2: 40, co: 4000, o3: 100, dust: 25 };
 
 export function AirCard({ station, x, y, pinned, frame, fires, onClose }: Props) {

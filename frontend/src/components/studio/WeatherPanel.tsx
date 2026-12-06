@@ -64,7 +64,8 @@ function weatherIcon(code: number): IconName {
   if (code >= 51) return 'rain';
   if (code === 45 || code === 48) return 'fog';
   if (code === 3) return 'cloud';
-  if (code === 1 || code === 2) return 'partly';
+  if (code === 2) return 'partly';
+  // 0 clear, 1 mainly clear.
   return 'sun';
 }
 
