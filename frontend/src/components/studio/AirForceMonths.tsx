@@ -53,6 +53,9 @@ function Bars({ data, color, at, label, onAt }: { data: number[]; color: string;
   );
 }
 
+/** The first month in which the Air Force stopped giving the number of some missiles. */
+const PARTIAL_FROM = '2026-08';
+
 export function AirForceMonthsChart() {
   const { lang } = useI18n();
   const t = useStudio().war.months;
@@ -63,6 +66,8 @@ export function AirForceMonthsChart() {
   const i = at ?? m.length - 1;
   const nf = new Intl.NumberFormat(lang === 'uk' ? 'uk-UA' : 'en-GB');
   const pct = (down: number, all: number) => (all ? Math.round((down / all) * 100) : 0);
+  // From August 2026 some missiles go uncounted: the share shot down would look better than it is.
+  const missilePct = (ym: string, down: number, all: number) => (ym >= PARTIAL_FROM ? null : pct(down, all));
   const monthName = (ym: string, short = false) => {
     const [y, mo] = ym.split('-').map(Number);
     return new Intl.DateTimeFormat(lang === 'uk' ? 'uk-UA' : 'en-GB', { month: short ? 'short' : 'long', year: 'numeric' }).format(new Date(y, mo - 1, 15));
@@ -98,7 +103,7 @@ export function AirForceMonthsChart() {
         </svg>
       </div>
       <p className="af-months__readout" aria-live="polite">
-        <b>{monthName(m[i][0])}</b>: {t.readout(nf.format(dl), pct(dd, dl), nf.format(ml), pct(md, ml))}
+        <b>{monthName(m[i][0])}</b>: {t.readout(nf.format(dl), pct(dd, dl), nf.format(ml), missilePct(m[i][0], md, ml))}
       </p>
       <details className="af-months__table">
         <summary>{t.table}</summary>
@@ -119,7 +124,7 @@ export function AirForceMonthsChart() {
                   {nf.format(a)} <small>{pct(b, a)}%</small>
                 </td>
                 <td>
-                  {nf.format(c)} <small>{pct(d, c)}%</small>
+                  {nf.format(c)} <small>{missilePct(ym, d, c) ?? '—'}{ym >= PARTIAL_FROM ? '' : '%'}</small>
                 </td>
               </tr>
             ))}
